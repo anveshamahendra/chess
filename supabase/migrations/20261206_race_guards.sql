@@ -1,11 +1,57 @@
 -- Race guards for live games (2026-12-06)
 --
+-- 0. Repair first: games finished before this migration existed could have
+--    Elo applied twice (retry / racing completion paths), which leaves
+--    duplicate (player, game) history rows the unique index below rejects,
+--    plus inflated W/L/D counters. Dedup keeps the most recent row — the one
+--    whose rating_after matches how the chain actually continued — and then
+--    rebuilds the counters from the surviving history.
 -- 1. One row per (game, move number): a backstop against two simultaneous
 --    move requests recording the same ply (the API also guards on
 --    fen_current, this makes it a hard database invariant).
 -- 2. One rating-history row per (player, game): makes apply_elo_update
 --    idempotent so a retry after a transient failure — or a double call from
 --    racing completion paths — can never double-count a result.
+
+-- 0a. Drop duplicate history rows, keep the newest per (player, game).
+delete from public.rating_history
+where id in (
+  select id from (
+    select id,
+           row_number() over (
+             partition by player_id, game_id
+             order by created_at desc, id desc
+           ) as rn
+    from public.rating_history
+  ) ranked
+  where rn > 1
+);
+
+-- 0b. Rebuild games_played / W / L / D from the surviving history so a
+--     doubly-applied game counts once. Players with no history keep their
+--     current counters untouched.
+with agg as (
+  select
+    rh.player_id,
+    count(*) as games_played,
+    sum(case when (rh.player_id = g.white_player_id and g.result = '1-0')
+              or (rh.player_id = g.black_player_id and g.result = '0-1')
+             then 1 else 0 end) as wins,
+    sum(case when (rh.player_id = g.white_player_id and g.result = '0-1')
+              or (rh.player_id = g.black_player_id and g.result = '1-0')
+             then 1 else 0 end) as losses,
+    sum(case when g.result = '1/2-1/2' then 1 else 0 end) as draws
+  from public.rating_history rh
+  join public.games g on g.id = rh.game_id
+  group by rh.player_id
+)
+update public.profiles p
+set games_played = a.games_played,
+    wins = a.wins,
+    losses = a.losses,
+    draws = a.draws
+from agg a
+where p.id = a.player_id;
 
 create unique index if not exists moves_game_move_number_key
   on public.moves (game_id, move_number);
