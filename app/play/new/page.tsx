@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { cn } from "@/lib/utils";
+import { Radar } from "lucide-react";
 
 const TIME_CONTROLS = [
   { label: "3 min", minutes: 3, increment: 0 },
@@ -21,8 +22,12 @@ export default function NewGamePage() {
   const [selectedTC, setSelectedTC] = useState(TIME_CONTROLS[2]);
   const [isRated, setIsRated] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [queueing, setQueueing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
+  // Drives the polling loop; flipped off on cancel, on match, and on unmount
+  // so a stray in-flight poll can't navigate after the user left the page.
+  const queueActiveRef = useRef(false);
 
   // Google users who haven't picked a username yet belong in onboarding.
   useEffect(() => {
@@ -56,6 +61,70 @@ export default function NewGamePage() {
       setCreating(false);
     }
   }
+
+  // Each poll both heartbeats our queue row and asks for a match; the server
+  // answers {roomCode} the instant someone is paired. Backs off to 10s on a
+  // rate-limit response instead of hammering the endpoint.
+  async function pollMatchmaking() {
+    if (!queueActiveRef.current) return;
+    let delayMs = 3000;
+    try {
+      const res = await fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          timeControlMinutes: selectedTC.minutes,
+          timeControlIncrement: selectedTC.increment,
+          isRated,
+        }),
+      });
+      if (!queueActiveRef.current) return;
+      if (res.ok) {
+        const body = await res.json();
+        if (body?.roomCode) {
+          queueActiveRef.current = false;
+          router.push(`/play/${body.roomCode}`);
+          return;
+        }
+      } else if (res.status !== 429) {
+        const body = await res.json().catch(() => null);
+        queueActiveRef.current = false;
+        setQueueing(false);
+        setError(body?.error ?? "Could not start matchmaking.");
+        return;
+      } else {
+        delayMs = 10_000;
+      }
+    } catch {
+      // Transient network problem — keep polling while the user still wants in.
+    }
+    if (queueActiveRef.current) {
+      setTimeout(() => void pollMatchmaking(), delayMs);
+    }
+  }
+
+  function handleQuickMatch() {
+    setError(null);
+    queueActiveRef.current = true;
+    setQueueing(true);
+    void pollMatchmaking();
+  }
+
+  function cancelQueue() {
+    queueActiveRef.current = false;
+    setQueueing(false);
+    fetch("/api/matchmaking", { method: "DELETE" }).catch(() => {});
+  }
+
+  // Navigating away (including a successful match) must drop the queue row.
+  useEffect(() => {
+    return () => {
+      if (queueActiveRef.current) {
+        queueActiveRef.current = false;
+        fetch("/api/matchmaking", { method: "DELETE" }).catch(() => {});
+      }
+    };
+  }, []);
 
   return (
     <div className="min-h-screen bg-page">
@@ -114,15 +183,38 @@ export default function NewGamePage() {
                 Sign in
               </PillButton>
             </div>
+          ) : queueing ? (
+            <div className="flex flex-col gap-3">
+              <div className="rounded-2xl bg-card-alt px-4 py-5 text-center">
+                <div className="flex items-center justify-center gap-2 text-white text-sm font-medium mb-1">
+                  <Radar className="h-4 w-4 text-[#34c77b] animate-pulse" />
+                  Finding an opponent…
+                </div>
+                <p className="text-[#a3a3a3] text-xs">
+                  {selectedTC.label} · {isRated ? "Rated" : "Casual"}
+                </p>
+              </div>
+              <PillButton variant="secondary" className="w-full" onClick={cancelQueue}>
+                Cancel
+              </PillButton>
+            </div>
           ) : (
-            <PillButton
-              variant="primary"
-              className="w-full"
-              onClick={handleCreate}
-              disabled={creating}
-            >
-              {creating ? "Creating…" : "Create game"}
-            </PillButton>
+            <div className="flex flex-col gap-3">
+              <PillButton variant="primary" className="w-full" onClick={handleQuickMatch}>
+                Quick match
+              </PillButton>
+              <PillButton
+                variant="secondary"
+                className="w-full"
+                onClick={handleCreate}
+                disabled={creating}
+              >
+                {creating ? "Creating…" : "Create game"}
+              </PillButton>
+              <p className="text-[#a3a3a3] text-xs text-center">
+                Create a game to share its link with a friend.
+              </p>
+            </div>
           )}
         </div>
       </div>

@@ -38,6 +38,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Cannot join your own game" }, { status: 400 });
   }
 
+  // Friend challenges name their invitee; only that player may take the seat.
+  if (game.invitee_id && game.invitee_id !== user.id) {
+    return NextResponse.json({ error: "This game is invite-only." }, { status: 403 });
+  }
+
   // started_at is the countdown deadline, not merely the join time: both
   // clients render a 3-2-1 countdown until it passes, and the move route
   // clamps elapsed time to 0 for timestamps in the future, so the countdown

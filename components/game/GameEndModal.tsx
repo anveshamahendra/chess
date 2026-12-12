@@ -10,6 +10,9 @@ interface GameEndModalProps {
   result: string | null;
   reason: string | null;
   isWhite: boolean;
+  // Spectators see the result and PGN but no rematch controls or
+  // first-person "You won/lost" headline.
+  spectator: boolean;
   gameId: string;
   pgn: string;
   whiteName: string;
@@ -39,6 +42,7 @@ export function GameEndModal({
   result,
   reason,
   isWhite,
+  spectator,
   gameId,
   pgn,
   whiteName,
@@ -58,7 +62,17 @@ export function GameEndModal({
   const youWon = (result === "1-0" && isWhite) || (result === "0-1" && !isWhite);
   const isDraw = result === "1/2-1/2";
 
-  const headline = isDraw ? "Draw" : youWon ? "You won" : "You lost";
+  const headline = spectator
+    ? isDraw
+      ? "Draw"
+      : result === "1-0"
+        ? "White wins"
+        : "Black wins"
+    : isDraw
+      ? "Draw"
+      : youWon
+        ? "You won"
+        : "You lost";
 
   return (
     <Modal open={open} onClose={onClose}>
@@ -66,7 +80,7 @@ export function GameEndModal({
         <h2 className="text-3xl font-bold text-white lowercase mb-2">{headline}</h2>
         <p className="text-[#a3a3a3] mb-8">{reason ? REASON_LABELS[reason] ?? reason : ""}</p>
         <div className="flex flex-col gap-3">
-          {!rematchStatus && (
+          {!spectator && !rematchStatus && (
             <PillButton
               variant="primary"
               className="w-full"
@@ -76,7 +90,7 @@ export function GameEndModal({
               {rematchBusy ? "Offering…" : "Rematch"}
             </PillButton>
           )}
-          {rematchStatus === "pending" &&
+          {!spectator && rematchStatus === "pending" &&
             (rematchRequestedByMe ? (
               <>
                 <p className="text-sm text-[#a3a3a3]">Rematch offered — waiting for your opponent.</p>
@@ -112,7 +126,7 @@ export function GameEndModal({
                 </div>
               </>
             ))}
-          {rematchStatus === "accepted" && (
+          {!spectator && rematchStatus === "accepted" && (
             <p className="text-sm text-[#a3a3a3]">Rematch accepted — starting…</p>
           )}
           <PillButton

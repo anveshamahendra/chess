@@ -273,6 +273,7 @@ create table games (
   rematch_requested_by uuid references profiles(id),
   rematch_status text check (rematch_status is null or rematch_status in ('pending', 'accepted')),
   bot_difficulty text, -- vs-bot games: easy | medium | hard | master; null for human games
+  invitee_id uuid references profiles(id), -- friend challenge: only this player may join the waiting room
   created_at timestamp with time zone default now(),
   started_at timestamp with time zone,
   ended_at timestamp with time zone
@@ -281,12 +282,14 @@ create table games (
 alter table games enable row level security;
 
 -- Only the two players may see a game. Invitees resolve the room code through
--- GET /api/games/lookup/[code] before they join.
+-- GET /api/games/lookup/[code] before they join — and can read the lobby
+-- themselves via invitee_id while they decide.
 drop policy if exists "Participants can view their games" on games;
 create policy "Participants can view their games"
   on games for select using (
     auth.uid() = white_player_id
     or auth.uid() = black_player_id
+    or auth.uid() = invitee_id
   );
 
 -- Kept as a backstop: client DML on games is revoked below, all writes go
@@ -437,11 +440,106 @@ create policy "Own stats updatable"
 -- Backstop: client DML on puzzle_stats is revoked below.
 revoke insert, update, delete on table puzzle_stats from anon, authenticated;
 
+-- ============ FRIEND REQUESTS ============
+-- The pair is stored canonically (user_a < user_b) so A→B and B→A can never
+-- become two rows; requested_by records who asked, which is all the pending
+-- accept/decline/cancel logic needs.
+create table friend_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_a uuid not null references profiles(id) on delete cascade,
+  user_b uuid not null references profiles(id) on delete cascade,
+  requested_by uuid not null references profiles(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted')),
+  created_at timestamp with time zone not null default now(),
+  constraint friend_requests_ordered_pair check (user_a < user_b),
+  constraint friend_requests_requester_in_pair check (requested_by = user_a or requested_by = user_b),
+  unique (user_a, user_b)
+);
+
+create index friend_requests_user_b_idx on friend_requests (user_b);
+
+alter table friend_requests enable row level security;
+
+drop policy if exists "Friend requests viewable by participants" on friend_requests;
+create policy "Friend requests viewable by participants"
+  on friend_requests for select using (
+    auth.uid() = user_a or auth.uid() = user_b
+  );
+
+drop policy if exists "Participants can insert friend requests" on friend_requests;
+create policy "Participants can insert friend requests"
+  on friend_requests for insert
+  with check (auth.uid() = requested_by);
+
+-- Backstop: client DML on friend_requests is revoked below.
+revoke insert, update, delete on table friend_requests from anon, authenticated;
+
+-- ============ GAME MESSAGES ============
+create table game_messages (
+  id uuid primary key default gen_random_uuid(),
+  game_id uuid not null references games(id) on delete cascade,
+  sender_id uuid not null references profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 300),
+  created_at timestamp with time zone not null default now()
+);
+
+create index game_messages_game_created_idx on game_messages (game_id, created_at);
+
+alter table game_messages enable row level security;
+
+-- Chat stays between the two players: spectators can watch the board but
+-- not read the players' conversation.
+drop policy if exists "Participants can read game messages" on game_messages;
+create policy "Participants can read game messages"
+  on game_messages for select using (
+    exists (
+      select 1 from games
+      where games.id = game_messages.game_id
+      and (games.white_player_id = auth.uid() or games.black_player_id = auth.uid())
+    )
+  );
+
+drop policy if exists "Participants can insert game messages" on game_messages;
+create policy "Participants can insert game messages"
+  on game_messages for insert with check (
+    sender_id = auth.uid()
+    and exists (
+      select 1 from games
+      where games.id = game_messages.game_id
+      and (games.white_player_id = auth.uid() or games.black_player_id = auth.uid())
+    )
+  );
+
+-- Backstop: client DML on game_messages is revoked below.
+revoke insert, update, delete on table game_messages from anon, authenticated;
+
+-- ============ MATCHMAKING QUEUE ============
+-- Server-only (no policies at all): queued players poll POST /api/matchmaking,
+-- which heartbeats their row and pops the oldest fresh opponent for the same
+-- time control. claimed_game_id marks a row someone already paired so a
+-- concurrent poll can't match that player twice; the matched player reads it
+-- back to learn their room code.
+create table matchmaking_queue (
+  player_id uuid primary key references profiles(id) on delete cascade,
+  time_control_minutes integer not null,
+  time_control_increment integer not null,
+  is_rated boolean not null default true,
+  claimed_game_id uuid references games(id) on delete set null,
+  created_at timestamp with time zone not null default now(),
+  updated_at timestamp with time zone not null default now()
+);
+
+alter table matchmaking_queue enable row level security;
+
+revoke select, insert, update, delete on table matchmaking_queue from anon, authenticated;
+
 -- ============ REALTIME ============
 -- Realtime postgres_changes events are filtered by the same RLS SELECT
 -- policies, so live game feeds only reach participants.
 alter publication supabase_realtime add table games;
 alter publication supabase_realtime add table moves;
+alter publication supabase_realtime add table friend_requests;
+alter publication supabase_realtime add table game_messages;
 
 -- ============ SERVER-SIDE ELO UPDATE FUNCTION ============
 create or replace function public.apply_elo_update(

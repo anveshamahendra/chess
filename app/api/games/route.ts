@@ -25,7 +25,12 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
-  const b = (body ?? {}) as { timeControlMinutes?: unknown; timeControlIncrement?: unknown; isRated?: unknown };
+  const b = (body ?? {}) as {
+    timeControlMinutes?: unknown;
+    timeControlIncrement?: unknown;
+    isRated?: unknown;
+    inviteeId?: unknown;
+  };
 
   // Clamp the time control: 0/negative minutes would instantly time out the
   // first mover, and huge values overflow Postgres integer columns.
@@ -39,6 +44,16 @@ export async function POST(req: NextRequest) {
   }
   const isRated = typeof b.isRated === "boolean" ? b.isRated : true;
 
+  // Friend challenge: restrict the waiting room to one specific player.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let inviteeId: string | null = null;
+  if (b.inviteeId !== undefined && b.inviteeId !== null) {
+    if (typeof b.inviteeId !== "string" || !UUID_RE.test(b.inviteeId) || b.inviteeId === user.id) {
+      return NextResponse.json({ error: "Invalid invitee." }, { status: 400 });
+    }
+    inviteeId = b.inviteeId;
+  }
+
   const db = createAdminClient() || supabase;
 
   // Room codes are random; retry a couple of times on the (rare) unique clash.
@@ -49,6 +64,7 @@ export async function POST(req: NextRequest) {
       .insert({
         room_code: generateRoomCode(),
         white_player_id: user.id,
+        invitee_id: inviteeId,
         status: "waiting",
         is_rated: isRated,
         time_control_minutes: minutes,

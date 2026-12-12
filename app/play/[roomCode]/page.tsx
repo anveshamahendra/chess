@@ -12,6 +12,7 @@ import { MoveList } from "@/components/game/MoveList";
 import { MoveHistoryNav } from "@/components/game/MoveHistoryNav";
 import { GameControls } from "@/components/game/GameControls";
 import { GameEndModal } from "@/components/game/GameEndModal";
+import { GameChat } from "@/components/game/GameChat";
 import { DrawOfferBanner } from "@/components/game/DrawOfferBanner";
 import { RematchBanner } from "@/components/game/RematchBanner";
 import { useGameRealtime } from "@/hooks/useGameRealtime";
@@ -21,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { playSound } from "@/lib/sounds";
 import { createGame } from "@/lib/chess/engine";
 import { createClient } from "@/lib/supabase/client";
+import { Eye } from "lucide-react";
 
 interface RoomLookup {
   // Absent for signed-out visitors: the API withholds the game id until the
@@ -517,14 +519,23 @@ export default function PlayRoomPage() {
         <NavBar />
         <div className="px-4 py-10 text-center">
           <p className="text-gray-600 dark:text-gray-400 mb-4">
-            {lookup.status === "active" ? "This game already started." : "This game isn't available to you."}
+            {!isAuthed && lookup.status === "active"
+              ? "Sign in to watch this game."
+              : lookup.status === "active"
+                ? "This game already started."
+                : "This game isn't available to you."}
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <PillButton variant="secondary" onClick={() => router.push("/play/new")}>
               Start a new game
             </PillButton>
             {!isAuthed && (
-              <PillButton variant="primary" onClick={() => router.push("/sign-in")}>
+              <PillButton
+                variant="primary"
+                onClick={() =>
+                  router.push(`/sign-in?next=${encodeURIComponent(`/play/${roomCode}`)}`)
+                }
+              >
                 Sign in
               </PillButton>
             )}
@@ -581,7 +592,15 @@ export default function PlayRoomPage() {
                 </div>
               </>
             ) : (
-              <p className="text-[#a3a3a3] text-sm">Waiting for the game to start…</p>
+              // The named invitee can read the lobby before joining (RLS
+              // includes invitee_id), so the join button lives here too —
+              // not only on the pre-RLS "no game row" screen.
+              <>
+                <p className="text-[#a3a3a3] text-sm mb-6">You've been invited to a game.</p>
+                <PillButton variant="primary" className="w-full" onClick={handleJoin} disabled={joining}>
+                  {joining ? "Joining…" : "Join game"}
+                </PillButton>
+              </>
             )}
           </div>
         </div>
@@ -598,7 +617,13 @@ export default function PlayRoomPage() {
   const isMyTurn =
     (whiteToMove && isWhite) || (!whiteToMove && isBlack);
   const inCountdown = countdownSecs > 0;
-  const clockActive = game.status === "active" && isParticipant && !inCountdown;
+  // Clocks tick for spectators too: the stored remaining times plus the
+  // side-to-move's turn gives the same running view the players have.
+  const clockActive = game.status === "active" && !inCountdown;
+  // The top clock is the opponent's when playing and White's when watching.
+  const topIsWhite = !isWhite;
+  const topRunning = clockActive && topIsWhite === whiteToMove;
+  const bottomRunning = clockActive && !topRunning;
 
   // Position being displayed: the live game (or pending optimistic move), or
   // an earlier ply while the player is browsing history.
@@ -660,11 +685,25 @@ export default function PlayRoomPage() {
               {actionError}
             </div>
           )}
+          {!isParticipant && (
+            <div className="flex items-center justify-center gap-2 rounded-2xl bg-card-alt px-4 py-2.5 text-xs text-[#a3a3a3]">
+              <Eye className="h-3.5 w-3.5" />
+              Spectating
+            </div>
+          )}
           <ClockDisplay
-            label={playerNames ? (isWhite ? playerNames.black : playerNames.white) : "Opponent"}
+            label={
+              playerNames
+                ? isWhite
+                  ? playerNames.black
+                  : playerNames.white
+                : isParticipant
+                  ? "Opponent"
+                  : "White"
+            }
             remainingMs={isWhite ? game.black_time_remaining_ms : game.white_time_remaining_ms}
-            isRunning={clockActive && !isMyTurn}
-            active={clockActive && !isMyTurn}
+            isRunning={topRunning}
+            active={topRunning}
             captured={captured[topSide]}
           />
           <MoveList moves={moves} cursor={history.cursor} onSelect={history.goTo} />
@@ -677,14 +716,22 @@ export default function PlayRoomPage() {
             />
           )}
           <ClockDisplay
-            label={playerNames ? (isWhite ? playerNames.white : playerNames.black) : "You"}
+            label={
+              playerNames
+                ? isWhite
+                  ? playerNames.white
+                  : playerNames.black
+                : isParticipant
+                  ? "You"
+                  : "Black"
+            }
             remainingMs={isWhite ? game.white_time_remaining_ms : game.black_time_remaining_ms}
-            isRunning={clockActive && isMyTurn}
-            active={clockActive && isMyTurn}
+            isRunning={bottomRunning}
+            active={bottomRunning}
             captured={captured[bottomSide]}
           />
 
-          {game.draw_offered_by && game.status === "active" && (
+          {isParticipant && game.draw_offered_by && game.status === "active" && (
             <DrawOfferBanner
               offeredByMe={game.draw_offered_by === user?.id}
               onAccept={() => handleDrawOffer("accept")}
@@ -700,12 +747,21 @@ export default function PlayRoomPage() {
             />
           )}
 
-          {game.status === "completed" && game.rematch_status === "pending" && (
+          {isParticipant && game.status === "completed" && game.rematch_status === "pending" && (
             <RematchBanner
               requestedByMe={game.rematch_requested_by === user?.id}
               onAccept={() => handleRematch("accept")}
               onDecline={() => handleRematch("decline")}
               busy={rematchBusy}
+            />
+          )}
+
+          {isParticipant && (
+            <GameChat
+              gameId={gameId}
+              opponentName={
+                playerNames ? (isWhite ? playerNames.black : playerNames.white) : "Opponent"
+              }
             />
           )}
         </div>
@@ -716,11 +772,12 @@ export default function PlayRoomPage() {
         result={game.result}
         reason={game.result_reason}
         isWhite={isWhite}
+        spectator={!isParticipant}
         gameId={game.id}
         pgn={game.pgn}
         whiteName={playerNames?.white ?? "White"}
         blackName={playerNames?.black ?? "Black"}
-        rematchStatus={game.rematch_status}
+        rematchStatus={isParticipant ? game.rematch_status : null}
         rematchRequestedByMe={game.rematch_requested_by === user?.id}
         rematchBusy={rematchBusy}
         onRematch={() => handleRematch("offer")}

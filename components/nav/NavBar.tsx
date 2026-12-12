@@ -13,8 +13,10 @@ import { createClient } from "@/lib/supabase/client";
 const links = [
   { label: "play", href: "/play/new" },
   { label: "puzzles", href: "/puzzles" },
+  { label: "friends", href: "/friends" },
   { label: "dashboard", href: "/dashboard" },
   { label: "leaderboard", href: "/leaderboard" },
+  { label: "watch", href: "/watch" },
 ];
 
 export function NavBar() {
@@ -57,12 +59,12 @@ export function NavBar() {
         ♟ Chess
       </Link>
 
-      <div className="hidden md:flex items-center gap-1 bg-white/50 dark:bg-white/10 rounded-full px-1 py-1">
+      <div className="hidden md:flex items-center gap-0.5 bg-white/50 dark:bg-white/10 rounded-full px-1 py-1">
         {links.map((link) => (
           <Link
             key={link.href}
             href={link.href}
-            className="px-4 py-2 rounded-full text-sm text-gray-700 hover:bg-white dark:text-gray-300 dark:hover:bg-white/20 transition-colors"
+            className="px-3 py-2 rounded-full text-sm text-gray-700 hover:bg-white dark:text-gray-300 dark:hover:bg-white/20 transition-colors"
           >
             {link.label}
           </Link>
