@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomInt } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { userRateLimit } from "@/lib/rateLimit";
-
-function generateRoomCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from({ length: 6 }, () => chars[randomInt(chars.length)]).join("");
-}
+import { generateRoomCode } from "@/lib/roomCode";
 
 export async function POST(req: NextRequest) {
   const supabase = createClient();

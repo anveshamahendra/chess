@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Chess } from "chess.js";
 import { getGameStatus } from "@/lib/chess/engine";
+import { checkTimeout } from "@/lib/chess/timeout";
+import { applyElo } from "@/lib/supabase/elo";
 import { userRateLimit } from "@/lib/rateLimit";
 
 function dbError() {
@@ -11,24 +12,6 @@ function dbError() {
     { error: "Something went wrong saving your move. Try again." },
     { status: 500 },
   );
-}
-
-// Ratings must land exactly once per game. apply_elo_update is idempotent
-// (migration 20261206), so a retry after a transient failure is safe.
-async function applyElo(
-  db: SupabaseClient,
-  gameId: string,
-  whiteScore: number,
-) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const { error } = await db.rpc("apply_elo_update", {
-      p_game_id: gameId,
-      p_white_score: whiteScore,
-      p_black_score: 1 - whiteScore,
-    });
-    if (!error) return;
-    console.error(`apply_elo_update failed (attempt ${attempt + 1})`, error);
-  }
 }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
@@ -76,6 +59,40 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Game hasn't started yet" }, { status: 400 });
   }
 
+  // Timeout first: attempting a move is also a claim that the side to move
+  // still has time, no matter whether the move itself would be legal.
+  const now = Date.now();
+  const timeout = checkTimeout(game, now);
+  if (timeout.timedOut) {
+    const updatePayload = {
+      status: "completed",
+      result: timeout.result,
+      result_reason: "timeout",
+      ended_at: new Date().toISOString(),
+      ...(timeout.loser === "white"
+        ? { white_time_remaining_ms: 0 }
+        : { black_time_remaining_ms: 0 }),
+    };
+    // status guard: only the first completion wins, so Elo can't double-apply.
+    const { data: updated, error } = await db
+      .from("games")
+      .update(updatePayload)
+      .eq("id", params.id)
+      .eq("status", "active")
+      .select()
+      .maybeSingle();
+    if (error) return dbError();
+    if (!updated) {
+      return NextResponse.json({ error: "Game already ended" }, { status: 409 });
+    }
+
+    if (game.is_rated) {
+      await applyElo(db, params.id, timeout.result === "1-0" ? 1 : 0);
+    }
+
+    return NextResponse.json({ error: "Time out", game: updated }, { status: 400 });
+  }
+
   // Replay the recorded move history so draw rules that depend on earlier
   // positions (threefold repetition) actually work — a Chess instance rebuilt
   // from the latest FEN alone can never see prior repeats. Falls back to the
@@ -108,57 +125,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
   }
 
-  const now = Date.now();
+  if (chess.turn() === "w" ? !isWhite : !isBlack) {
+    return NextResponse.json({ error: "Not your turn" }, { status: 400 });
+  }
+
+  // The clock only ever charges the side whose turn it is (already verified
+  // above to still have time left).
   const lastMoveAt = game.last_move_at
     ? new Date(game.last_move_at).getTime()
     : new Date(game.started_at ?? game.created_at).getTime();
   const elapsedMs = Math.max(0, now - lastMoveAt);
   const incrementMs = (game.time_control_increment ?? 0) * 1000;
-
-  // The clock only ever charges the side whose turn it is. If that side has
-  // no time left, whoever is calling — the player to move themselves, or the
-  // opponent claiming an abandoned game — wins on time.
   const sideToMoveIsWhite = chess.turn() === "w";
   const sideToMoveRemainingBefore = sideToMoveIsWhite
     ? game.white_time_remaining_ms
     : game.black_time_remaining_ms;
-
-  if (sideToMoveRemainingBefore - elapsedMs <= 0) {
-    // Timeout loss for the side to move, regardless of move legality.
-    const result = sideToMoveIsWhite ? "0-1" : "1-0";
-    const updatePayload = {
-      status: "completed",
-      result,
-      result_reason: "timeout",
-      ended_at: new Date().toISOString(),
-      ...(sideToMoveIsWhite
-        ? { white_time_remaining_ms: 0 }
-        : { black_time_remaining_ms: 0 }),
-    };
-    // status guard: only the first completion wins, so Elo can't double-apply.
-    const { data: updated, error } = await db
-      .from("games")
-      .update(updatePayload)
-      .eq("id", params.id)
-      .eq("status", "active")
-      .select()
-      .maybeSingle();
-    if (error) return dbError();
-    if (!updated) {
-      return NextResponse.json({ error: "Game already ended" }, { status: 409 });
-    }
-
-    if (game.is_rated) {
-      await applyElo(db, params.id, result === "1-0" ? 1 : 0);
-    }
-
-    return NextResponse.json({ error: "Time out", game: updated }, { status: 400 });
-  }
-
-  if (chess.turn() === "w" ? !isWhite : !isBlack) {
-    return NextResponse.json({ error: "Not your turn" }, { status: 400 });
-  }
-
   const moverRemainingAfterElapsed = sideToMoveRemainingBefore - elapsedMs;
 
   let move;

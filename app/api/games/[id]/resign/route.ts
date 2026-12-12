@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { applyElo } from "@/lib/supabase/elo";
 import { userRateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
@@ -57,16 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   if (game.is_rated) {
-    const whiteScore = result === "1-0" ? 1 : 0;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { error: eloError } = await db.rpc("apply_elo_update", {
-        p_game_id: params.id,
-        p_white_score: whiteScore,
-        p_black_score: 1 - whiteScore,
-      });
-      if (!eloError) break;
-      console.error(`apply_elo_update failed (attempt ${attempt + 1})`, eloError);
-    }
+    await applyElo(db, params.id, result === "1-0" ? 1 : 0);
   }
 
   return NextResponse.json({ game: updated });

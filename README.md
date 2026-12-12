@@ -8,7 +8,7 @@ Built with Next.js 14 (App Router) + Supabase (Postgres, Auth, Realtime).
 
 - **Live multiplayer by invite link** — create a game, share the 6-char room URL, friend joins, 3-2-1 countdown, play. Every move is validated server-side with chess.js and synced in real time.
 - **Chess clocks** — base time + increment, server-charged, timeout loses.
-- **Resign / draw offers / draw rules** — checkmate, stalemate, threefold repetition, fifty-move, insufficient material.
+- **Resign / draw offers / rematch / draw rules** — checkmate, stalemate, threefold repetition, fifty-move, insufficient material; finished games can be replayed with colors swapped.
 - **Elo ratings** — applied inside Postgres (`apply_elo_update`), service-role only, idempotent per game.
 - **Dashboard & leaderboard** — rating chart, W/L/D stats, recent games, top 50.
 - **Play vs bot** — custom minimax engine (alpha-beta, piece-square tables) in a Web Worker, 4 difficulties.

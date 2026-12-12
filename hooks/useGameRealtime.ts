@@ -20,6 +20,11 @@ export interface GameRow {
   time_control_increment: number;
   draw_offered_by: string | null;
   started_at: string | null;
+  last_move_at: string | null;
+  created_at: string;
+  rematch_game_id: string | null;
+  rematch_status: string | null;
+  rematch_requested_by: string | null;
 }
 
 export interface MoveRow {

@@ -10,6 +10,12 @@ interface GameEndModalProps {
   reason: string | null;
   isWhite: boolean;
   gameId: string;
+  rematchStatus: string | null;
+  rematchRequestedByMe: boolean;
+  rematchBusy: boolean;
+  onRematch: () => void;
+  onRematchAccept: () => void;
+  onRematchDecline: () => void;
   onClose: () => void;
 }
 
@@ -24,7 +30,20 @@ const REASON_LABELS: Record<string, string> = {
   draw_agreed: "Draw agreed",
 };
 
-export function GameEndModal({ open, result, reason, isWhite, gameId, onClose }: GameEndModalProps) {
+export function GameEndModal({
+  open,
+  result,
+  reason,
+  isWhite,
+  gameId,
+  rematchStatus,
+  rematchRequestedByMe,
+  rematchBusy,
+  onRematch,
+  onRematchAccept,
+  onRematchDecline,
+  onClose,
+}: GameEndModalProps) {
   const router = useRouter();
 
   if (!result) return null;
@@ -40,8 +59,57 @@ export function GameEndModal({ open, result, reason, isWhite, gameId, onClose }:
         <h2 className="text-3xl font-bold text-white lowercase mb-2">{headline}</h2>
         <p className="text-[#a3a3a3] mb-8">{reason ? REASON_LABELS[reason] ?? reason : ""}</p>
         <div className="flex flex-col gap-3">
+          {!rematchStatus && (
+            <PillButton
+              variant="primary"
+              className="w-full"
+              onClick={onRematch}
+              disabled={rematchBusy}
+            >
+              {rematchBusy ? "Offering…" : "Rematch"}
+            </PillButton>
+          )}
+          {rematchStatus === "pending" &&
+            (rematchRequestedByMe ? (
+              <>
+                <p className="text-sm text-[#a3a3a3]">Rematch offered — waiting for your opponent.</p>
+                <PillButton
+                  variant="secondary"
+                  className="w-full"
+                  onClick={onRematchDecline}
+                  disabled={rematchBusy}
+                >
+                  Withdraw
+                </PillButton>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-[#a3a3a3]">Your opponent wants a rematch.</p>
+                <div className="flex gap-3">
+                  <PillButton
+                    variant="primary"
+                    className="flex-1"
+                    onClick={onRematchAccept}
+                    disabled={rematchBusy}
+                  >
+                    Accept
+                  </PillButton>
+                  <PillButton
+                    variant="secondary"
+                    className="flex-1"
+                    onClick={onRematchDecline}
+                    disabled={rematchBusy}
+                  >
+                    Decline
+                  </PillButton>
+                </div>
+              </>
+            ))}
+          {rematchStatus === "accepted" && (
+            <p className="text-sm text-[#a3a3a3]">Rematch accepted — starting…</p>
+          )}
           <PillButton
-            variant="primary"
+            variant="secondary"
             className="w-full"
             onClick={() => {
               onClose();

@@ -269,6 +269,9 @@ create table games (
   black_time_remaining_ms integer,
   last_move_at timestamp with time zone,
   draw_offered_by uuid references profiles(id),
+  rematch_game_id uuid references games(id),
+  rematch_requested_by uuid references profiles(id),
+  rematch_status text check (rematch_status is null or rematch_status in ('pending', 'accepted')),
   created_at timestamp with time zone default now(),
   started_at timestamp with time zone,
   ended_at timestamp with time zone

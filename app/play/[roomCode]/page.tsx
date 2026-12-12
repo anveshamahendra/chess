@@ -13,6 +13,7 @@ import { MoveHistoryNav } from "@/components/game/MoveHistoryNav";
 import { GameControls } from "@/components/game/GameControls";
 import { GameEndModal } from "@/components/game/GameEndModal";
 import { DrawOfferBanner } from "@/components/game/DrawOfferBanner";
+import { RematchBanner } from "@/components/game/RematchBanner";
 import { useGameRealtime } from "@/hooks/useGameRealtime";
 import { usePlyCursor } from "@/hooks/usePlyCursor";
 import { useCapturedPieces } from "@/hooks/useCapturedPieces";
@@ -42,6 +43,9 @@ export default function PlayRoomPage() {
   const [countdownSecs, setCountdownSecs] = useState(0);
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [rematchBusy, setRematchBusy] = useState(false);
+  const lastFlagAtRef = useRef(0);
+  const flagInFlightRef = useRef(false);
   // Board position applied locally the instant a move is clicked; kept until
   // the server/realtime update confirms it, so the piece never waits on the
   // network. Cleared on rejection (rollback) or when fen_current catches up.
@@ -178,6 +182,35 @@ export default function PlayRoomPage() {
   const isWhite = game?.white_player_id === user?.id;
   const isBlack = game?.black_player_id === user?.id;
   const isParticipant = isWhite || isBlack;
+  const gameStatus = game?.status;
+
+  // Clock watchdog: the server only checks the clock when a move arrives, so
+  // a game where the side to move walks away would never end. Ask the server
+  // once a second (throttled) — every call is re-validated server-side, so a
+  // stale or forged request can only ever finish a genuinely expired game.
+  useEffect(() => {
+    if (!gameId || gameStatus !== "active" || !isParticipant || countdownSecs > 0) return;
+    const check = async () => {
+      const now = Date.now();
+      if (flagInFlightRef.current || now - lastFlagAtRef.current < 5000) return;
+      flagInFlightRef.current = true;
+      lastFlagAtRef.current = now;
+      try {
+        const res = await fetch(`/api/games/${gameId}/flag`, { method: "POST" });
+        if (res.ok) {
+          const body = await res.json().catch(() => null);
+          if (body?.timedOut) refetch();
+        }
+      } catch {
+        // Offline — realtime (or the reconnect refetch) catches up later.
+      } finally {
+        flagInFlightRef.current = false;
+      }
+    };
+    void check();
+    const id = setInterval(() => void check(), 1000);
+    return () => clearInterval(id);
+  }, [gameId, gameStatus, isParticipant, countdownSecs, refetch]);
 
   async function handleJoin() {
     if (!gameId) return;
@@ -317,6 +350,52 @@ export default function PlayRoomPage() {
     if (!res.ok) await reportActionError(res);
   }
 
+  async function handleRematch(action: "offer" | "accept" | "decline") {
+    if (!gameId || rematchBusy) return;
+    setRematchBusy(true);
+    try {
+      const res = await fetch(`/api/games/${gameId}/rematch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        await reportActionError(res);
+        return;
+      }
+      const body = await res.json().catch(() => null);
+      // The acceptor gets the new room code straight from the response; the
+      // offerer follows the realtime update on the old game (effect below).
+      if (action === "accept" && body?.roomCode) {
+        router.push(`/play/${body.roomCode}`);
+      }
+    } catch {
+      setActionError("Connection problem — try again.");
+    } finally {
+      setRematchBusy(false);
+    }
+  }
+
+  // Both players land in the rematch once the deal is accepted: the acceptor
+  // navigates from the API response, the offerer from this realtime update.
+  const rematchStatus = game?.rematch_status;
+  const rematchGameId = game?.rematch_game_id;
+  useEffect(() => {
+    if (gameStatus !== "completed" || rematchStatus !== "accepted" || !rematchGameId) return;
+    let cancelled = false;
+    supabase
+      .from("games")
+      .select("room_code")
+      .eq("id", rematchGameId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data?.room_code) router.push(`/play/${data.room_code}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameStatus, rematchStatus, rematchGameId, supabase, router]);
+
   // Position being displayed while browsing history (hooks must run before
   // any early return, so this lives up here).
   const viewedMove = history.cursor > 0 ? (moves[history.cursor - 1] ?? null) : null;
@@ -450,6 +529,21 @@ export default function PlayRoomPage() {
               </PillButton>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Cancelled by the creator, or a waiting room that expired untouched.
+  if (game.status === "aborted") {
+    return (
+      <div className="min-h-screen bg-page">
+        <NavBar />
+        <div className="px-4 py-10 text-center">
+          <p className="text-gray-600 dark:text-gray-400 mb-4">This game was cancelled.</p>
+          <PillButton variant="primary" onClick={() => router.push("/play/new")}>
+            Start a new game
+          </PillButton>
         </div>
       </div>
     );
@@ -605,6 +699,15 @@ export default function PlayRoomPage() {
               disabled={inCountdown || !!optimistic}
             />
           )}
+
+          {game.status === "completed" && game.rematch_status === "pending" && (
+            <RematchBanner
+              requestedByMe={game.rematch_requested_by === user?.id}
+              onAccept={() => handleRematch("accept")}
+              onDecline={() => handleRematch("decline")}
+              busy={rematchBusy}
+            />
+          )}
         </div>
       </div>
 
@@ -614,6 +717,12 @@ export default function PlayRoomPage() {
         reason={game.result_reason}
         isWhite={isWhite}
         gameId={game.id}
+        rematchStatus={game.rematch_status}
+        rematchRequestedByMe={game.rematch_requested_by === user?.id}
+        rematchBusy={rematchBusy}
+        onRematch={() => handleRematch("offer")}
+        onRematchAccept={() => handleRematch("accept")}
+        onRematchDecline={() => handleRematch("decline")}
         onClose={() => setShowEndModal(false)}
       />
     </div>
