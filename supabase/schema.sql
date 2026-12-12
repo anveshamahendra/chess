@@ -292,6 +292,15 @@ create policy "Participants can view their games"
     or auth.uid() = invitee_id
   );
 
+-- Once a game starts any signed-in player may watch it. Waiting rooms stay
+-- participant-only — the room code is the invite secret.
+drop policy if exists "Games viewable by spectators" on games;
+create policy "Games viewable by spectators"
+  on games for select using (
+    auth.uid() is not null
+    and status <> 'waiting'
+  );
+
 -- Kept as a backstop: client DML on games is revoked below, all writes go
 -- through the service-role API routes.
 drop policy if exists "Players can create games" on games;
@@ -335,6 +344,16 @@ create policy "Moves viewable by game participants"
       select 1 from games
       where games.id = moves.game_id
       and (games.white_player_id = auth.uid() or games.black_player_id = auth.uid())
+    )
+  );
+
+drop policy if exists "Moves viewable by game spectators" on moves;
+create policy "Moves viewable by game spectators"
+  on moves for select using (
+    exists (
+      select 1 from games
+      where games.id = moves.game_id
+      and games.status <> 'waiting'
     )
   );
 
