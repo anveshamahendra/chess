@@ -13,6 +13,7 @@ import {
   fetchDailyLichessPuzzle,
 } from "@/lib/chess/puzzles";
 import { playSound } from "@/lib/sounds";
+import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import {
   Puzzle as PuzzleIcon,
@@ -49,6 +50,31 @@ const DEFAULT_STATS: PuzzleStats = {
   bestStreak: 0,
 };
 
+// localStorage can hold stale or hand-edited shapes — only accept values the
+// API would also accept, otherwise every later save would be rejected.
+function sanitizeStats(value: unknown): PuzzleStats | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Partial<PuzzleStats>;
+  const ok = (n: unknown, min: number, max: number) =>
+    typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+  if (
+    !ok(v.rating, 400, 4000) ||
+    !ok(v.solved, 0, 10_000_000) ||
+    !ok(v.failed, 0, 10_000_000) ||
+    !ok(v.streak, 0, 10_000_000) ||
+    !ok(v.bestStreak, 0, 10_000_000)
+  ) {
+    return null;
+  }
+  return {
+    rating: v.rating as number,
+    solved: v.solved as number,
+    failed: v.failed as number,
+    streak: v.streak as number,
+    bestStreak: v.bestStreak as number,
+  };
+}
+
 export default function PuzzlesPage() {
   const [puzzles, setPuzzles] = useState<ChessPuzzle[]>(BUILTIN_PUZZLES);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -78,17 +104,56 @@ export default function PuzzlesPage() {
   // animation can detect it's stale and stop touching state.
   const solutionRunRef = useRef(0);
 
-  // Load stats from localStorage
+  const { loading: authLoading, isAuthed } = useAuth();
+  // Flipped on once the server confirms a signed-in account; until then
+  // saves stay local (signed out, offline, or still checking auth).
+  const serverSyncRef = useRef(false);
+
+  // Signed in: the server row wins and is mirrored into localStorage as an
+  // offline cache. Signed out: localStorage only, exactly as before. A
+  // first-ever server save seeds the row from this device's local progress.
   useEffect(() => {
+    if (authLoading) return;
+    let local: PuzzleStats | null = null;
     try {
       const stored = localStorage.getItem(STATS_KEY);
-      if (stored) {
-        setStats(JSON.parse(stored));
-      }
+      if (stored) local = sanitizeStats(JSON.parse(stored));
     } catch {
       // Ignore
     }
-  }, []);
+    if (local) setStats(local);
+    if (!isAuthed) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/puzzles/stats");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        serverSyncRef.current = true;
+        if (data.stats) {
+          setStats(data.stats);
+          try {
+            localStorage.setItem(STATS_KEY, JSON.stringify(data.stats));
+          } catch {
+            // Ignore
+          }
+        } else if (local) {
+          fetch("/api/puzzles/stats", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(local),
+          }).catch(() => {});
+        }
+      } catch {
+        // Offline — keep using localStorage until the next load.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, isAuthed]);
 
   const saveStats = (newStats: PuzzleStats) => {
     setStats(newStats);
@@ -96,6 +161,17 @@ export default function PuzzlesPage() {
       localStorage.setItem(STATS_KEY, JSON.stringify(newStats));
     } catch {
       // Ignore
+    }
+    if (serverSyncRef.current) {
+      fetch("/api/puzzles/stats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newStats),
+      })
+        .then((res) => {
+          if (!res.ok) console.warn("could not save puzzle stats", res.status);
+        })
+        .catch(() => {});
     }
   };
 

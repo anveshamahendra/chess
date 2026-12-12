@@ -403,6 +403,40 @@ create policy "Rating history viewable by owner"
 
 revoke insert, update, delete on table rating_history from anon, authenticated;
 
+-- ============ PUZZLE STATS ============
+-- Per-player puzzle rating/streaks (was localStorage). One row per account,
+-- seeded from local progress by the client on first save.
+create table puzzle_stats (
+  player_id uuid primary key references profiles(id) on delete cascade,
+  rating integer not null default 1200,
+  solved integer not null default 0,
+  failed integer not null default 0,
+  streak integer not null default 0,
+  best_streak integer not null default 0,
+  updated_at timestamp with time zone default now()
+);
+
+alter table puzzle_stats enable row level security;
+
+drop policy if exists "Own stats readable" on puzzle_stats;
+create policy "Own stats readable"
+  on puzzle_stats for select
+  using (auth.uid() = player_id);
+
+drop policy if exists "Own stats writable" on puzzle_stats;
+create policy "Own stats writable"
+  on puzzle_stats for insert
+  with check (auth.uid() = player_id);
+
+drop policy if exists "Own stats updatable" on puzzle_stats;
+create policy "Own stats updatable"
+  on puzzle_stats for update
+  using (auth.uid() = player_id)
+  with check (auth.uid() = player_id);
+
+-- Backstop: client DML on puzzle_stats is revoked below.
+revoke insert, update, delete on table puzzle_stats from anon, authenticated;
+
 -- ============ REALTIME ============
 -- Realtime postgres_changes events are filtered by the same RLS SELECT
 -- policies, so live game feeds only reach participants.
