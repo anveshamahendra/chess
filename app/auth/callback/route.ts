@@ -16,13 +16,18 @@ export async function GET(request: Request) {
   const next = safeNext(url.searchParams.get("next"));
 
   // Behind a proxy (nginx / Vercel / ngrok / Cloudflare) the public origin lives in the
-  // forwarded headers rather than the request URL.
+  // forwarded headers rather than the request URL. Only trust values that look
+  // like a plain host / scheme — anything else (a spoofed header with a path,
+  // credentials, or a weird scheme) falls back to the request URL.
   const rawForwardedHost = request.headers.get("x-forwarded-host");
   const rawForwardedProto = request.headers.get("x-forwarded-proto");
   const forwardedHost = rawForwardedHost ? rawForwardedHost.split(",")[0].trim() : null;
   const forwardedProto = rawForwardedProto ? rawForwardedProto.split(",")[0].trim() : null;
-  const host = forwardedHost || url.host;
-  const proto = forwardedProto || url.protocol.replace(":", "");
+  const safeHost =
+    forwardedHost && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(forwardedHost) ? forwardedHost : null;
+  const safeProto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : null;
+  const host = safeHost || url.host;
+  const proto = safeProto || url.protocol.replace(":", "");
   const origin = `${proto}://${host}`;
 
   if (code) {

@@ -13,6 +13,15 @@ export function useClock(serverRemainingMs: number, isRunning: boolean) {
     lastTick.current = Date.now();
   }, [serverRemainingMs]);
 
+  // The countdown only ticks while it's your turn. When the turn changes the
+  // server value for *this* clock usually hasn't changed (only the mover's
+  // clock is written), so without re-basing lastTick here the interval would
+  // subtract the opponent's entire thinking time from your clock.
+  useEffect(() => {
+    lastTick.current = Date.now();
+    if (isRunning) setDisplayMs(lastServerValue.current);
+  }, [isRunning]);
+
   useEffect(() => {
     if (!isRunning) return;
     const interval = setInterval(() => {

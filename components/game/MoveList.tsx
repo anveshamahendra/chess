@@ -39,10 +39,14 @@ function MoveCell({
 }
 
 export function MoveList({ moves, cursor, onSelect }: MoveListProps) {
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
+  // Scroll only the move list itself. scrollIntoView walks every scrollable
+  // ancestor — including the window — so opening a long game yanked the whole
+  // page down (and did it again on every new move on phones).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const el = containerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [moves.length]);
 
   const pairs: { number: number; white?: string; black?: string }[] = [];
@@ -54,7 +58,7 @@ export function MoveList({ moves, cursor, onSelect }: MoveListProps) {
   });
 
   return (
-    <div className="rounded-2xl bg-card p-4 h-64 overflow-y-auto">
+    <div ref={containerRef} className="rounded-2xl bg-card p-4 h-64 overflow-y-auto">
       <p className="text-[#a3a3a3] text-sm mb-3">Moves</p>
       {pairs.length === 0 && (
         <p className="text-[#a3a3a3]/60 text-sm">No moves yet</p>
@@ -78,7 +82,6 @@ export function MoveList({ moves, cursor, onSelect }: MoveListProps) {
           </div>
         ))}
       </div>
-      <div ref={bottomRef} />
     </div>
   );
 }

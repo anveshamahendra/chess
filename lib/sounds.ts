@@ -43,6 +43,12 @@ export function playSound(name: SoundName) {
   const ctx = getContext();
   if (!ctx) return;
 
+  // iOS/Safari create the context suspended until a user gesture unlocks it;
+  // without this, every sound after the first stays silent for the session.
+  if (ctx.state === "suspended") {
+    void ctx.resume().catch(() => {});
+  }
+
   const freqs = FREQUENCIES[name];
   freqs.forEach((freq, i) => {
     const osc = ctx.createOscillator();

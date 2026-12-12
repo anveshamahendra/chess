@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 export interface GameRow {
@@ -39,21 +39,32 @@ export function useGameRealtime(gameId: string) {
   const [game, setGame] = useState<GameRow | null>(null);
   const [moves, setMoves] = useState<MoveRow[]>([]);
   const [loadedGameId, setLoadedGameId] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const supabase = createClient();
+  const retryRef = useRef(0);
 
   const fetchInitial = useCallback(async () => {
     if (!gameId) {
       setGame(null);
       setMoves([]);
       setLoadedGameId(null);
+      setError(false);
       return;
     }
-    const { data: gameData } = await supabase
+    const { data: gameData, error: gameErr } = await supabase
       .from("games")
       .select("*")
       .eq("id", gameId)
       .maybeSingle();
-    setGame(gameData as GameRow);
+
+    if (gameErr) {
+      // Transient/network failure — surface it as retryable instead of the
+      // permanent "not available" screen an RLS denial produces.
+      setError(true);
+      return;
+    }
+    setError(false);
+    setGame(gameData as GameRow | null);
 
     const { data: movesData } = await supabase
       .from("moves")
@@ -88,18 +99,38 @@ export function useGameRealtime(gameId: string) {
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "moves", filter: `game_id=eq.${gameId}` },
-        (payload) => setMoves((prev) => [...prev, payload.new as MoveRow])
+        (payload) => {
+          const row = payload.new as MoveRow;
+          // A replayed event (or one arriving after the initial fetch already
+          // included it) must not duplicate the ply in the move list.
+          setMoves((prev) =>
+            prev.some((m) => m.id === row.id) ? prev : [...prev, row]
+          );
+        }
       )
-      .subscribe();
+      .on("presence", { event: "sync" }, () => {})
+      .subscribe((status) => {
+        // If the socket drops, Supabase resubscribes on its own — but any
+        // events missed meanwhile are gone. Refetch once per reconnect so a
+        // dropped frame can't freeze the board until a manual reload.
+        if (status === "SUBSCRIBED") {
+          if (retryRef.current > 0) {
+            retryRef.current = 0;
+            fetchInitial();
+          }
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          retryRef.current += 1;
+        }
+      });
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [gameId, canSubscribe, supabase]);
+  }, [gameId, canSubscribe, supabase, fetchInitial]);
 
   // Derived synchronously so a gameId change never presents stale data as
   // loaded (no flash of the wrong screen between renders).
-  const loading = gameId !== "" && loadedGameId !== gameId;
+  const loading = gameId !== "" && loadedGameId !== gameId && !error;
 
-  return { game, moves, loading, refetch: fetchInitial };
+  return { game, moves, loading, error, refetch: fetchInitial };
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { NavBar } from "@/components/nav/NavBar";
-import { PillButton } from "@/components/ui/PillButton";
+import { PillButton, PillLink } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
 
@@ -21,7 +21,7 @@ interface MemberProfile {
   draws: number;
 }
 
-type Status = "loading" | "found" | "missing" | "signin";
+type Status = "loading" | "found" | "missing" | "signin" | "error";
 
 export default function MemberPage() {
   const { username } = useParams<{ username: string }>();
@@ -30,6 +30,7 @@ export default function MemberPage() {
 
   const [status, setStatus] = useState<Status>("loading");
   const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (authLoading) return;
@@ -39,28 +40,35 @@ export default function MemberPage() {
       return;
     }
     let cancelled = false;
-    supabase
-      .from("profiles")
-      .select(
-        "id, username, display_name, avatar_url, avatar_color, rating, games_played, wins, losses, draws"
-      )
-      // eq, not ilike: usernames are stored lowercase by the format
-      // constraint, and ilike would treat "_" as a wildcard.
-      .eq("username", username.toLowerCase())
-      .maybeSingle()
-      .then(({ data }) => {
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select(
+            "id, username, display_name, avatar_url, avatar_color, rating, games_played, wins, losses, draws"
+          )
+          // eq, not ilike: usernames are stored lowercase by the format
+          // constraint, and ilike would treat "_" as a wildcard.
+          .eq("username", username.toLowerCase())
+          .maybeSingle();
         if (cancelled) return;
+        // A network rejection (unlike a handled query error) used to leave
+        // the skeleton up forever.
+        if (error) throw error;
         if (data) {
           setProfile(data as MemberProfile);
           setStatus("found");
         } else {
           setStatus("missing");
         }
-      });
+      } catch {
+        if (!cancelled) setStatus("error");
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [username, isAuthed, authLoading, supabase]);
+  }, [username, isAuthed, authLoading, supabase, reloadKey]);
 
   return (
     <div className="min-h-screen bg-page">
@@ -79,9 +87,20 @@ export default function MemberPage() {
               <p className="text-[#a3a3a3] text-sm mb-4">
                 Sign in to view player profiles.
               </p>
-              <Link href="/sign-in">
-                <PillButton variant="primary">Sign in</PillButton>
-              </Link>
+              <PillLink href="/sign-in" variant="primary">
+                Sign in
+              </PillLink>
+            </div>
+          )}
+
+          {status === "error" && (
+            <div className="text-center">
+              <p className="text-[#a3a3a3] text-sm mb-4">
+                Couldn't load this profile. Check your connection and try again.
+              </p>
+              <PillButton variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+                Retry
+              </PillButton>
             </div>
           )}
 
@@ -93,9 +112,9 @@ export default function MemberPage() {
               <p className="text-[#a3a3a3] text-sm mb-6">
                 No player is registered as @{username.toLowerCase()}.
               </p>
-              <Link href="/leaderboard">
-                <PillButton variant="secondary">Back to leaderboard</PillButton>
-              </Link>
+              <PillLink href="/leaderboard" variant="secondary">
+                Back to leaderboard
+              </PillLink>
             </div>
           )}
 

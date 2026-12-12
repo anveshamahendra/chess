@@ -71,6 +71,12 @@ export default function PuzzlesPage() {
   const [ratingDiff, setRatingDiff] = useState<number | null>(null);
 
   const computerTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Wrong moves revert after a short delay; that timer must die with the
+  // puzzle it belongs to or it undoes a move on the *next* puzzle.
+  const revertTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Bumped whenever the puzzle changes so an in-flight "reveal solution"
+  // animation can detect it's stale and stop touching state.
+  const solutionRunRef = useRef(0);
 
   // Load stats from localStorage
   useEffect(() => {
@@ -112,6 +118,8 @@ export default function PuzzlesPage() {
   const loadPuzzle = useCallback(
     (puzzle: ChessPuzzle) => {
       if (computerTimerRef.current) clearTimeout(computerTimerRef.current);
+      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+      solutionRunRef.current += 1;
 
       const game = new Chess(puzzle.fen);
       setChessInstance(game);
@@ -175,6 +183,9 @@ export default function PuzzlesPage() {
 
       if (isCorrect) {
         const nextIdx = moveIndex + 1;
+        // A correct move after a mistake puts the puzzle back in progress —
+        // otherwise every later "Best move!" keeps the red failure styling.
+        setStatus("in_progress");
 
         // Check if there are more moves (computer response + user continuation)
         if (nextIdx < activePuzzle.moves.length) {
@@ -242,11 +253,14 @@ export default function PuzzlesPage() {
           });
         }
 
-        // Revert the wrong move after a brief display so player can try again
-        setTimeout(() => {
+        // Revert the wrong move after a brief display so player can try again.
+        // Tracked in a ref so loadPuzzle/reset can cancel it.
+        if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+        revertTimerRef.current = setTimeout(() => {
           chessInstance.undo();
           setFen(chessInstance.fen());
           setLastMoveSquares(null);
+          revertTimerRef.current = null;
         }, 700);
       }
     } catch (e) {
@@ -286,8 +300,12 @@ export default function PuzzlesPage() {
     setChessInstance(game);
     setFen(game.fen());
 
+    const runId = ++solutionRunRef.current;
     for (let i = 0; i < activePuzzle.moves.length; i++) {
       await new Promise((res) => setTimeout(res, 600));
+      // The puzzle changed (reset / next / filter) while we were animating —
+      // stop before touching state that now belongs to another puzzle.
+      if (runId !== solutionRunRef.current) return;
       const m = uciToMove(activePuzzle.moves[i]);
       const res = game.move({ from: m.from, to: m.to, promotion: m.promotion ?? "q" });
       if (res) {
@@ -298,6 +316,7 @@ export default function PuzzlesPage() {
         else playSound("move");
       }
     }
+    if (runId !== solutionRunRef.current) return;
     setStatus("failed");
     setFeedbackMsg("Solution revealed. Review the key moves above!");
   };
@@ -310,6 +329,10 @@ export default function PuzzlesPage() {
       setPuzzles((prev) => [daily, ...prev]);
       setCurrentIndex(0);
       loadPuzzle(daily);
+    } else {
+      // Silent no-op made the button look broken — say what happened.
+      setStatus("failed");
+      setFeedbackMsg("Couldn't load the daily puzzle. Check your connection and try again.");
     }
   };
 
@@ -511,17 +534,19 @@ export default function PuzzlesPage() {
                 <div className="flex items-center gap-1">
                   <button
                     onClick={handlePrevPuzzle}
-                    className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white transition-colors"
+                    className="h-11 w-11 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-white transition-colors"
                     title="Previous puzzle"
+                    aria-label="Previous puzzle"
                   >
-                    <ChevronLeft className="h-4 w-4" />
+                    <ChevronLeft className="h-5 w-5" />
                   </button>
                   <button
                     onClick={handleNextPuzzle}
-                    className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white transition-colors"
+                    className="h-11 w-11 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-white transition-colors"
                     title="Next puzzle"
+                    aria-label="Next puzzle"
                   >
-                    <ChevronRight className="h-4 w-4" />
+                    <ChevronRight className="h-5 w-5" />
                   </button>
                 </div>
               </div>

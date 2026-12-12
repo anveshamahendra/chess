@@ -46,9 +46,17 @@ export default function OnboardingUsernamePage() {
   // Already confirmed (or landed here by accident): nothing to pick.
   useEffect(() => {
     if (!isAuthed || loaded) return;
-    supabase
-      .rpc("get_my_account")
-      .then(({ data }) => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase.rpc("get_my_account");
+        if (cancelled) return;
+        // A failed RPC used to leave `loaded` false forever — the page sat
+        // on "Loading…" with no way forward.
+        if (error) {
+          setLoaded(true);
+          return;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row?.username_confirmed) {
           router.replace(next);
@@ -59,7 +67,13 @@ export default function OnboardingUsernamePage() {
           setUsername(row.username);
         }
         setLoaded(true);
-      });
+      } catch {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthed, loaded, supabase, router, next]);
 
   const status = useUsernameAvailability(username, suggested ?? undefined);
@@ -118,7 +132,7 @@ export default function OnboardingUsernamePage() {
                   autoComplete="username"
                   autoFocus
                 />
-                {statusNote && (
+                {statusNote ? (
                   <p
                     className={
                       "mt-1.5 text-xs " +
@@ -131,7 +145,13 @@ export default function OnboardingUsernamePage() {
                   >
                     {statusNote.text}
                   </p>
-                )}
+                ) : !username ? (
+                  // The Continue button is disabled while empty — say why
+                  // instead of showing a dead control with no feedback.
+                  <p className="mt-1.5 text-xs text-[#a3a3a3]">
+                    Enter a username to continue.
+                  </p>
+                ) : null}
               </div>
               {error && <p className="text-[#ef4444] text-sm">{error}</p>}
               <PillButton type="submit" variant="primary" className="mt-2" disabled={!canContinue}>

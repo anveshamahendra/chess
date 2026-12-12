@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Square } from "chess.js";
 import { motion } from "framer-motion";
@@ -40,6 +40,8 @@ export default function PlayRoomPage() {
   const [showEndModal, setShowEndModal] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [countdownSecs, setCountdownSecs] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   // Board position applied locally the instant a move is clicked; kept until
   // the server/realtime update confirms it, so the piece never waits on the
   // network. Cleared on rejection (rollback) or when fen_current catches up.
@@ -100,7 +102,7 @@ export default function PlayRoomPage() {
   }, [roomCode, authLoading, user?.id]);
 
   const gameId = lookup?.id ?? "";
-  const { game, moves, loading: gameLoading, refetch } = useGameRealtime(gameId);
+  const { game, moves, loading: gameLoading, error: gameError, refetch } = useGameRealtime(gameId);
   const history = usePlyCursor(moves.length);
 
   // Player display names for the clock labels (display_name is primary,
@@ -134,11 +136,17 @@ export default function PlayRoomPage() {
     if (game?.status === "completed") setShowEndModal(true);
   }, [game?.status]);
 
+  // Only beep for a move that actually arrived while the page was open —
+  // keying off `moves.length` alone also fired on the initial fetch, so
+  // simply reloading a game played the last move's sound again.
   useEffect(() => {
     if (moves.length === 0) return;
     const last = moves[moves.length - 1];
-    playSound(last.san.includes("x") ? "capture" : last.san.includes("+") ? "check" : "move");
-  }, [moves.length]);
+    const ageMs = Date.now() - new Date(last.created_at).getTime();
+    if (ageMs < 2000) {
+      playSound(last.san.includes("x") ? "capture" : last.san.includes("+") ? "check" : "move");
+    }
+  }, [moves]);
 
   // Pre-game countdown: started_at is written by the join route as
   // "now + 3s", so every client derives the same deadline and ticks down to
@@ -185,6 +193,58 @@ export default function PlayRoomPage() {
     // point). Keep joining=true so the invite UI can't flash again.
     await refetch();
     setJoining(false);
+  }
+
+  // Clipboard is unavailable on non-HTTPS origins and in many mobile
+  // WebViews; fall back to a hidden textarea + execCommand, and always tell
+  // the user whether the copy worked.
+  async function handleCopyLink() {
+    const shareUrl = window.location.href;
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = shareUrl;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    setCopied(ok);
+    if (!ok) setActionError("Could not copy — select the link above and copy it manually.");
+    else setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function handleCancelGame() {
+    if (!gameId || cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/games/${gameId}/cancel`, { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setActionError(body?.error ?? "Could not cancel the game.");
+      } else {
+        router.push("/play/new");
+      }
+    } catch {
+      setActionError("Connection problem — try again.");
+    } finally {
+      setCancelling(false);
+    }
   }
 
   const handleMove = useCallback(
@@ -290,9 +350,16 @@ export default function PlayRoomPage() {
         <NavBar />
         <div className="px-4 py-10 text-center">
           <p className="text-gray-600 dark:text-gray-400 mb-4">{lookupError}</p>
-          <PillButton variant="secondary" onClick={() => router.push("/play/new")}>
-            Start a new game
-          </PillButton>
+          <div className="flex flex-wrap justify-center gap-3">
+            <PillButton variant="secondary" onClick={() => router.push("/play/new")}>
+              Start a new game
+            </PillButton>
+            {!isAuthed && (
+              <PillButton variant="primary" onClick={() => router.push("/sign-in")}>
+                Sign in
+              </PillButton>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -303,6 +370,29 @@ export default function PlayRoomPage() {
       <div className="min-h-screen bg-page">
         <NavBar />
         <div className="px-4 py-10 text-center text-gray-500 dark:text-gray-400">Loading game…</div>
+      </div>
+    );
+  }
+
+  // A failed read is retryable (network blip, realtime gap) — unlike an RLS
+  // denial, which means this game genuinely isn't ours.
+  if (gameError) {
+    return (
+      <div className="min-h-screen bg-page">
+        <NavBar />
+        <div className="px-4 py-10 text-center">
+          <p className="text-gray-600 dark:text-gray-400 mb-4">
+            Could not load this game. Check your connection and try again.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <PillButton variant="primary" onClick={() => refetch()}>
+              Retry
+            </PillButton>
+            <PillButton variant="secondary" onClick={() => router.push("/play/new")}>
+              Start a new game
+            </PillButton>
+          </div>
+        </div>
       </div>
     );
   }
@@ -324,7 +414,18 @@ export default function PlayRoomPage() {
                   </PillButton>
                 </>
               ) : (
-                <p className="text-[#a3a3a3] text-sm">Sign in to join this game.</p>
+                <>
+                  <p className="text-[#a3a3a3] text-sm mb-6">Sign in to join this game.</p>
+                  <PillButton
+                    variant="primary"
+                    className="w-full"
+                    onClick={() =>
+                      router.push(`/sign-in?next=${encodeURIComponent(`/play/${roomCode}`)}`)
+                    }
+                  >
+                    Sign in to join
+                  </PillButton>
+                </>
               )}
             </div>
           </div>
@@ -339,9 +440,16 @@ export default function PlayRoomPage() {
           <p className="text-gray-600 dark:text-gray-400 mb-4">
             {lookup.status === "active" ? "This game already started." : "This game isn't available to you."}
           </p>
-          <PillButton variant="secondary" onClick={() => router.push("/play/new")}>
-            Start a new game
-          </PillButton>
+          <div className="flex flex-wrap justify-center gap-3">
+            <PillButton variant="secondary" onClick={() => router.push("/play/new")}>
+              Start a new game
+            </PillButton>
+            {!isAuthed && (
+              <PillButton variant="primary" onClick={() => router.push("/sign-in")}>
+                Sign in
+              </PillButton>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -356,6 +464,11 @@ export default function PlayRoomPage() {
         <div className="flex justify-center px-4 py-10">
           <div className="w-full max-w-md rounded-[26px] bg-card p-8 text-center">
             <h1 className="text-3xl font-bold lowercase text-white mb-2">waiting room</h1>
+            {actionError && (
+              <p className="mb-4 rounded-xl bg-card-alt px-3 py-2 text-sm text-[#ef4444]">
+                {actionError}
+              </p>
+            )}
             {isWhite ? (
               <>
                 <p className="text-[#a3a3a3] text-sm mb-6">
@@ -364,13 +477,14 @@ export default function PlayRoomPage() {
                 <div className="rounded-2xl bg-card-alt px-4 py-3 mb-6 break-all text-white text-sm">
                   {shareUrl}
                 </div>
-                <PillButton
-                  variant="primary"
-                  className="w-full"
-                  onClick={() => navigator.clipboard.writeText(shareUrl)}
-                >
-                  Copy link
-                </PillButton>
+                <div className="flex flex-col gap-3">
+                  <PillButton variant="primary" className="w-full" onClick={handleCopyLink}>
+                    {copied ? "Copied!" : "Copy link"}
+                  </PillButton>
+                  <PillButton variant="danger" className="w-full" onClick={handleCancelGame}>
+                    Cancel game
+                  </PillButton>
+                </div>
               </>
             ) : (
               <p className="text-[#a3a3a3] text-sm">Waiting for the game to start…</p>
@@ -403,6 +517,15 @@ export default function PlayRoomPage() {
   return (
     <div className="min-h-screen bg-page">
       <NavBar />
+      {/* Errors belong above the board on phones — the sidebar sits below
+          the fold there, so a rolled-back move had no visible explanation. */}
+      {actionError && (
+        <div className="px-4 pb-1 lg:hidden">
+          <div className="mx-auto max-w-xl rounded-2xl bg-card-alt px-4 py-3 text-center text-sm text-[#a3a3a3]">
+            {actionError}
+          </div>
+        </div>
+      )}
       <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-8">
         <div className="relative flex justify-center w-full lg:w-auto">
           <ChessBoard
@@ -439,7 +562,7 @@ export default function PlayRoomPage() {
 
         <div className="w-full max-w-sm flex flex-col gap-3">
           {actionError && (
-            <div className="rounded-2xl bg-card-alt px-4 py-3 text-center text-sm text-[#a3a3a3]">
+            <div className="hidden lg:block rounded-2xl bg-card-alt px-4 py-3 text-center text-sm text-[#a3a3a3]">
               {actionError}
             </div>
           )}
@@ -479,6 +602,7 @@ export default function PlayRoomPage() {
             <GameControls
               onResign={handleResign}
               onOfferDraw={() => handleDrawOffer("offer")}
+              disabled={inCountdown || !!optimistic}
             />
           )}
         </div>

@@ -29,5 +29,6 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: "/api/:path*",
+  // /auth/callback exchanges OAuth codes — it belongs under the same caps.
+  matcher: ["/api/:path*", "/auth/callback"],
 };

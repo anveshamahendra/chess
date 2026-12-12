@@ -16,7 +16,7 @@ export function MoveHistoryNav({ cursor, count, onGoTo, onStep }: MoveHistoryNav
   const atEnd = cursor >= count;
 
   const btnClass =
-    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card-alt text-[#a3a3a3] transition-colors hover:bg-[#1a1a1a] hover:text-white dark:hover:bg-[#242424] disabled:opacity-40 disabled:hover:bg-card-alt disabled:hover:text-[#a3a3a3]";
+    "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-card-alt text-[#a3a3a3] transition-colors hover:bg-[#1a1a1a] hover:text-white dark:hover:bg-[#242424] disabled:opacity-40 disabled:hover:bg-card-alt disabled:hover:text-[#a3a3a3]";
 
   return (
     <div className="flex items-center gap-2">

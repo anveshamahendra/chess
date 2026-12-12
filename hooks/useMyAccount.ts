@@ -41,8 +41,27 @@ export function useMyAccount() {
 
   useEffect(() => {
     if (authLoading) return;
-    refresh();
-  }, [authLoading, refresh]);
+    // Guard against a slow response landing after logout / user switch —
+    // otherwise the previous user's profile briefly reappears.
+    let cancelled = false;
+    (async () => {
+      if (!user) {
+        if (!cancelled) {
+          setAccount(null);
+          setLoading(false);
+        }
+        return;
+      }
+      const { data } = await supabase.rpc("get_my_account");
+      if (cancelled) return;
+      const row = Array.isArray(data) ? data[0] : data;
+      setAccount((row as MyAccount) ?? null);
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user, supabase]);
 
   return { account, loading: authLoading || loading, refresh };
 }

@@ -9,7 +9,11 @@ const next = require("next");
 
 const dev = process.env.NODE_ENV !== "production";
 const host = process.env.HOST || "0.0.0.0";
-const port = Number(process.env.PORT ?? 3000);
+const portRaw = Number(process.env.PORT ?? 3000);
+const port = Number.isInteger(portRaw) && portRaw > 0 && portRaw <= 65535 ? portRaw : 3000;
+if (port !== portRaw) {
+  console.warn(`> invalid PORT ${JSON.stringify(process.env.PORT)} — falling back to 3000`);
+}
 
 function intEnv(name, fallback) {
   const value = Number(process.env[name]);
@@ -77,8 +81,22 @@ const server = http.createServer((req, res) => {
   if (!isTrustedProxy(peer) || !req.headers["x-forwarded-for"]) {
     req.headers["x-forwarded-for"] = peer;
     req.headers["x-real-ip"] = peer;
+    // Never let an untrusted peer choose the forwarded host/proto: the OAuth
+    // callback builds its redirect origin from these headers.
+    delete req.headers["x-forwarded-host"];
+    delete req.headers["x-forwarded-proto"];
   }
-  handle(req, res);
+  // A rejected promise here would otherwise surface as an unhandled rejection
+  // and kill the process on Node >= 15 instead of logging a 500.
+  Promise.resolve(handle(req, res)).catch((err) => {
+    console.error("> request handler error:", err);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.end("Internal Server Error");
+    } else {
+      res.destroy();
+    }
+  });
 });
 
 server.headersTimeout = HEADERS_TIMEOUT_MS;

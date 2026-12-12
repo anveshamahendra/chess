@@ -52,6 +52,9 @@ export default function PlayBotPage() {
     reason: string;
     winner: "player" | "bot" | "draw";
   } | null>(null);
+  // Dismissing the end modal must not "un-finish" the game: gameOver stays
+  // set (clock frozen, board read-only) and only the dialog hides.
+  const [showEndModal, setShowEndModal] = useState(false);
 
   // Clocks
   const [playerTimeMs, setPlayerTimeMs] = useState(0);
@@ -69,6 +72,7 @@ export default function PlayBotPage() {
     setFen("start");
     setMoves([]);
     setGameOver(null);
+    setShowEndModal(false);
     setIsBotThinking(false);
 
     let chosenColor: "white" | "black" = "white";
@@ -86,61 +90,61 @@ export default function PlayBotPage() {
     setInGame(true);
   }, [chess, colorChoice, selectedTC]);
 
-  // Trigger bot's first move if bot is White
-  useEffect(() => {
-    if (!inGame || gameOver) return;
+  const endGame = useCallback(
+    (info: { result: string; reason: string; winner: "player" | "bot" | "draw" }) => {
+      setGameOver(info);
+      setShowEndModal(true);
+      playSound("gameEnd");
+    },
+    []
+  );
 
-    const isBotTurn = (chess.turn() === "w" && playerColor === "black") ||
-                      (chess.turn() === "b" && playerColor === "white");
-
-    if (isBotTurn && !isBotThinking) {
-      triggerBotMove();
-    }
-  }, [inGame, playerColor, fen, gameOver]);
-
-  // Handle clock countdown. Ticks once per second — ClockDisplay's useClock
-  // interpolates between updates, so the display stays smooth while the whole
-  // page re-renders 10x less often.
+  // Handle clock countdown. Charges real elapsed time (not a fixed 1s per
+  // tick) so a throttled background tab can't freeze a player's clock; the
+  // interval restarts on every move to reset the tick boundary.
   useEffect(() => {
     if (!inGame || gameOver || selectedTC.minutes === 0) return;
 
+    let lastTick = Date.now();
     const interval = setInterval(() => {
+      const now = Date.now();
+      const delta = now - lastTick;
+      lastTick = now;
+
       const isPlayerTurn = (chess.turn() === "w" && playerColor === "white") ||
                            (chess.turn() === "b" && playerColor === "black");
 
       if (isPlayerTurn) {
-        setPlayerTimeMs((prev) => {
-          if (prev <= 1000) {
-            setGameOver({
-              result: playerColor === "white" ? "0-1" : "1-0",
-              reason: "Time out",
-              winner: "bot",
-            });
-            playSound("gameEnd");
-            return 0;
-          }
-          return prev - 1000;
-        });
+        setPlayerTimeMs((prev) => Math.max(0, prev - delta));
       } else {
-        setBotTimeMs((prev) => {
-          if (prev <= 1000) {
-            setGameOver({
-              result: playerColor === "white" ? "1-0" : "0-1",
-              reason: "Bot timed out",
-              winner: "player",
-            });
-            playSound("gameEnd");
-            return 0;
-          }
-          return prev - 1000;
-        });
+        setBotTimeMs((prev) => Math.max(0, prev - delta));
       }
-    }, 1000);
+    }, 250);
 
     return () => clearInterval(interval);
-  }, [inGame, gameOver, selectedTC.minutes, chess, playerColor]);
+  }, [inGame, gameOver, selectedTC.minutes, chess, playerColor, fen]);
 
-  const triggerBotMove = async () => {
+  // Detect a flag fall outside the state updaters: side effects (game-over
+  // transition + sound) inside setState are unsafe and can fire twice under
+  // StrictMode.
+  useEffect(() => {
+    if (!inGame || gameOver || selectedTC.minutes === 0) return;
+    if (playerTimeMs <= 0) {
+      endGame({
+        result: playerColor === "white" ? "0-1" : "1-0",
+        reason: "Time out",
+        winner: "bot",
+      });
+    } else if (botTimeMs <= 0) {
+      endGame({
+        result: playerColor === "white" ? "1-0" : "0-1",
+        reason: "Bot timed out",
+        winner: "player",
+      });
+    }
+  }, [playerTimeMs, botTimeMs, inGame, gameOver, selectedTC.minutes, playerColor, endGame]);
+
+  const triggerBotMove = useCallback(async () => {
     setIsBotThinking(true);
     // Add realistic reaction time delay (300ms - 800ms)
     const delay = Math.floor(Math.random() * 400) + 350;
@@ -178,28 +182,23 @@ export default function PlayBotPage() {
 
           setMoves((prev) => [...prev, moveRow]);
 
-          // Play move / capture / check sound
-          if (moveResult.san.includes("#")) {
-            playSound("gameEnd");
+          // Check for game status — endGame plays the game-over sound, so the
+          // per-move sounds only run when the game continues.
+          const status = getGameStatus(chess);
+          if (status.over) {
+            const isWinnerPlayer = (status.result === "1-0" && playerColor === "white") ||
+                                  (status.result === "0-1" && playerColor === "black");
+            endGame({
+              result: status.result ?? "1/2-1/2",
+              reason: status.reason ? status.reason.replace(/_/g, " ") : "Game over",
+              winner: status.result === "1/2-1/2" ? "draw" : isWinnerPlayer ? "player" : "bot",
+            });
           } else if (moveResult.san.includes("+")) {
             playSound("check");
           } else if (moveResult.san.includes("x")) {
             playSound("capture");
           } else {
             playSound("move");
-          }
-
-          // Check for game status
-          const status = getGameStatus(chess);
-          if (status.over) {
-            const isWinnerPlayer = (status.result === "1-0" && playerColor === "white") ||
-                                  (status.result === "0-1" && playerColor === "black");
-            setGameOver({
-              result: status.result ?? "1/2-1/2",
-              reason: status.reason ? status.reason.replace(/_/g, " ") : "Game over",
-              winner: status.result === "1/2-1/2" ? "draw" : isWinnerPlayer ? "player" : "bot",
-            });
-            playSound("gameEnd");
           }
         }
       } catch (err) {
@@ -208,7 +207,19 @@ export default function PlayBotPage() {
         setIsBotThinking(false);
       }
     }, delay);
-  };
+  }, [chess, difficulty, moves.length, playerColor, endGame]);
+
+  // Trigger bot's first move if bot is White
+  useEffect(() => {
+    if (!inGame || gameOver) return;
+
+    const isBotTurn = (chess.turn() === "w" && playerColor === "black") ||
+                      (chess.turn() === "b" && playerColor === "white");
+
+    if (isBotTurn && !isBotThinking) {
+      triggerBotMove();
+    }
+  }, [inGame, playerColor, fen, gameOver, chess, isBotThinking, triggerBotMove]);
 
   const handlePlayerMove = useCallback(
     (from: Square, to: Square, promotion?: string) => {
@@ -240,9 +251,17 @@ export default function PlayBotPage() {
 
         setMoves((prev) => [...prev, moveRow]);
 
-        // Sound
-        if (moveResult.san.includes("#")) {
-          playSound("gameEnd");
+        // Check game status first — endGame plays the game-over sound, so
+        // per-move sounds only run when the game continues.
+        const status = getGameStatus(chess);
+        if (status.over) {
+          const isWinnerPlayer = (status.result === "1-0" && playerColor === "white") ||
+                                (status.result === "0-1" && playerColor === "black");
+          endGame({
+            result: status.result ?? "1/2-1/2",
+            reason: status.reason ? status.reason.replace(/_/g, " ") : "Game over",
+            winner: status.result === "1/2-1/2" ? "draw" : isWinnerPlayer ? "player" : "bot",
+          });
         } else if (moveResult.san.includes("+")) {
           playSound("check");
         } else if (moveResult.san.includes("x")) {
@@ -250,34 +269,20 @@ export default function PlayBotPage() {
         } else {
           playSound("move");
         }
-
-        // Check game status
-        const status = getGameStatus(chess);
-        if (status.over) {
-          const isWinnerPlayer = (status.result === "1-0" && playerColor === "white") ||
-                                (status.result === "0-1" && playerColor === "black");
-          setGameOver({
-            result: status.result ?? "1/2-1/2",
-            reason: status.reason ? status.reason.replace(/_/g, " ") : "Game over",
-            winner: status.result === "1/2-1/2" ? "draw" : isWinnerPlayer ? "player" : "bot",
-          });
-          playSound("gameEnd");
-        }
       } catch {
         // Invalid move
       }
     },
-    [gameOver, isBotThinking, chess, playerColor, moves.length],
+    [gameOver, isBotThinking, chess, playerColor, moves.length, endGame],
   );
 
   const handleResign = () => {
     if (gameOver) return;
-    setGameOver({
+    endGame({
       result: playerColor === "white" ? "0-1" : "1-0",
       reason: "Resignation",
       winner: "bot",
     });
-    playSound("gameEnd");
   };
 
   const handleUndo = () => {
@@ -542,7 +547,11 @@ export default function PlayBotPage() {
             </div>
 
             <button
-              onClick={() => setInGame(false)}
+              onClick={() => {
+                setInGame(false);
+                setGameOver(null);
+                setShowEndModal(false);
+              }}
               className="flex items-center justify-center gap-2 rounded-2xl bg-card-alt py-3 text-sm font-medium text-[#a3a3a3] hover:text-white hover:bg-[#1a1a1a] dark:hover:bg-[#242424] transition-colors"
             >
               <RotateCcw className="h-4 w-4" />
@@ -553,8 +562,8 @@ export default function PlayBotPage() {
       )}
 
       {/* Game Over Modal */}
-      {gameOver && (
-        <Modal open={true} onClose={() => setGameOver(null)}>
+      {gameOver && showEndModal && (
+        <Modal open={true} onClose={() => setShowEndModal(false)}>
           <div className="text-center">
             <h2 className="text-3xl font-bold text-white lowercase mb-2">
               {gameOver.winner === "player"
@@ -574,7 +583,11 @@ export default function PlayBotPage() {
               <PillButton
                 variant="secondary"
                 className="w-full"
-                onClick={() => setInGame(false)}
+                onClick={() => {
+                  setInGame(false);
+                  setGameOver(null);
+                  setShowEndModal(false);
+                }}
               >
                 Change Difficulty / Settings
               </PillButton>

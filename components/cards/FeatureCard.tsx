@@ -1,9 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
-import Link from "next/link";
 import { LucideIcon } from "lucide-react";
-import { PillButton } from "@/components/ui/PillButton";
+import { PillLink } from "@/components/ui/PillButton";
 import { Badge } from "@/components/ui/Badge";
 
 interface FeatureCardProps {
@@ -50,9 +49,9 @@ export function FeatureCard({
         {description}
       </p>
 
-      <Link href={href}>
-        <PillButton variant="primary">{ctaLabel}</PillButton>
-      </Link>
+      <PillLink href={href} variant="primary">
+        {ctaLabel}
+      </PillLink>
 
       {previewImages.length > 0 && (
         <div className="relative mt-8 flex-1 min-h-[180px]">
@@ -68,6 +67,7 @@ export function FeatureCard({
                 transform: `rotate(${(i - previewImages.length / 2) * 10}deg) translateX(${i * 24}px)`,
               }}
             >
+              {/* eslint-disable-next-line @next/next/no-img-element -- decorative preview stack; remote URLs make next/image config-heavy */}
               <img src={src} alt="" className="w-full h-full object-cover" />
             </motion.div>
           ))}

@@ -16,7 +16,15 @@ export function DrawOfferBanner({
       <span className="text-sm text-white">
         {offeredByMe ? "Draw offer sent — waiting for opponent." : "Your opponent offered a draw."}
       </span>
-      {!offeredByMe && (
+      {offeredByMe ? (
+        <PillButton
+          variant="secondary"
+          className="!px-4 !py-2 text-sm shrink-0"
+          onClick={onDecline}
+        >
+          Withdraw
+        </PillButton>
+      ) : (
         <div className="flex gap-2 shrink-0">
           <PillButton variant="primary" className="!px-4 !py-2 text-sm" onClick={onAccept}>
             Accept

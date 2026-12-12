@@ -95,10 +95,25 @@ export default function NewGamePage() {
 
           {error && <p className="text-[#ef4444] text-sm mb-4">{error}</p>}
 
-          {!authLoading && !isAuthed ? (
-            <p className="text-[#a3a3a3] text-sm">
-              You need to sign in before starting a game.
-            </p>
+          {authLoading ? (
+            <PillButton variant="primary" className="w-full" disabled>
+              Create game
+            </PillButton>
+          ) : !isAuthed ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-[#a3a3a3] text-sm">
+                You need to sign in before starting a game.
+              </p>
+              <PillButton
+                variant="primary"
+                className="w-full"
+                onClick={() =>
+                  router.push(`/sign-in?next=${encodeURIComponent("/play/new")}`)
+                }
+              >
+                Sign in
+              </PillButton>
+            </div>
           ) : (
             <PillButton
               variant="primary"

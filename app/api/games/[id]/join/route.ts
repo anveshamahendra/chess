@@ -54,7 +54,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     .select()
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("join game failed", error);
+    return NextResponse.json({ error: "Could not join the game. Try again." }, { status: 500 });
+  }
   if (!data) {
     // 0 rows: the status check lost a race — someone else joined first.
     return NextResponse.json({ error: "Game already started" }, { status: 400 });

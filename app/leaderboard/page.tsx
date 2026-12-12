@@ -27,6 +27,7 @@ export default function LeaderboardPage() {
   const router = useRouter();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const supabase = createClient();
 
   useEffect(() => {
@@ -43,15 +44,32 @@ export default function LeaderboardPage() {
   useEffect(() => {
     // RLS only lets signed-in users read profiles; skip the doomed query.
     if (authLoading || !isAuthed) return;
-    supabase
-      .from("profiles")
-      .select("id, username, display_name, rating, games_played, wins, losses, draws")
-      .order("rating", { ascending: false })
-      .limit(50)
-      .then(({ data }) => {
-        setRows((data as Row[]) ?? []);
-        setLoading(false);
-      });
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("id, username, display_name, rating, games_played, wins, losses, draws")
+          .order("rating", { ascending: false })
+          .limit(50);
+        if (cancelled) return;
+        // A rejection used to leave `loading` true forever ("Loading…"
+        // spinner that never resolves); a handled error showed the wrong
+        // empty-state message.
+        if (error) {
+          setLoadError(true);
+        } else {
+          setRows((data as Row[]) ?? []);
+        }
+      } catch {
+        if (!cancelled) setLoadError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [supabase, authLoading, isAuthed]);
 
   return (
@@ -63,7 +81,20 @@ export default function LeaderboardPage() {
 
         <div className="rounded-[26px] bg-card overflow-hidden">
           {loading && <p className="text-[#a3a3a3] p-6 text-sm">Loading…</p>}
-          {!loading && rows.length === 0 && (
+          {loadError && !loading && (
+            <div className="p-6 text-center">
+              <p className="text-[#a3a3a3] text-sm mb-3">
+                Could not load the leaderboard. Check your connection.
+              </p>
+              <button
+                onClick={() => window.location.reload()}
+                className="rounded-full bg-white px-5 py-2 text-sm font-medium text-[#0a0a0a] hover:brightness-95 transition"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {!loading && !loadError && rows.length === 0 && (
             <p className="text-[#a3a3a3] p-6 text-sm">No rated players yet.</p>
           )}
           {rows.map((row, i) => (

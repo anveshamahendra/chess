@@ -60,6 +60,18 @@ export default function AnalysisPage() {
     return () => abortRef.current?.abort();
   }, []);
 
+  // Arrow keys step through the game — the buttons advertise arrows, so the
+  // keyboard should actually work.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "ArrowLeft") setCursor((c) => Math.max(0, c - 1));
+      if (e.key === "ArrowRight") setCursor((c) => Math.min(moves.length, c + 1));
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moves.length]);
+
   useEffect(() => {
     let active = true;
     // RLS only lets participants read the game; null means unknown id or
@@ -143,7 +155,7 @@ export default function AnalysisPage() {
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
         setAnalysisError(
-          "Couldn't run the engine. Make sure a Stockfish WASM build is present at /public/stockfish/stockfish.js."
+          "The chess engine couldn't start. Try again — if it keeps failing, your browser may not support WebAssembly."
         );
       }
     } finally {
@@ -211,7 +223,7 @@ export default function AnalysisPage() {
         </p>
 
         <div className="flex flex-col lg:flex-row items-start justify-center gap-6">
-          <div className="flex items-stretch gap-3">
+          <div className="flex w-full lg:w-auto items-stretch gap-3">
             {analysis && (
               <EvalBar evalCp={currentAnalysis?.evalCp ?? 0} mateIn={currentAnalysis?.mateIn ?? null} />
             )}
@@ -273,7 +285,7 @@ export default function AnalysisPage() {
                       key={m.id}
                       onClick={() => setCursor(i + 1)}
                       className={cn(
-                        "w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left text-[15px] transition-colors",
+                        "w-full flex items-center justify-between px-2 py-3 rounded-lg text-left text-[15px] transition-colors",
                         cursor === i + 1 ? "bg-white/10" : "hover:bg-white/5"
                       )}
                     >

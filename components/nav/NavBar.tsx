@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { PillButton } from "@/components/ui/PillButton";
+import { useState, useEffect, useRef } from "react";
+import { Menu, X } from "lucide-react";
+import { PillLink } from "@/components/ui/PillButton";
 import { SoundToggle } from "@/components/ui/SoundToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
@@ -17,16 +18,41 @@ const links = [
 ];
 
 export function NavBar() {
-  const { user, isAuthed } = useAuth();
+  const { user, isAuthed, loading: authLoading } = useAuth();
   const { account } = useMyAccount();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
   const supabase = createClient();
 
   const displayName = account?.display_name ?? account?.username ?? user?.email;
   const initial = (displayName ?? "?")[0]?.toUpperCase() ?? "?";
 
+  // Close the account dropdown on outside click or Escape — otherwise it
+  // floats over the page until you hit the avatar again.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        setMobileOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
   return (
-    <nav className="flex items-center justify-between px-4 md:px-8 py-5">
+    <nav className="relative flex items-center justify-between px-4 md:px-8 py-5">
       <Link href="/" className="text-xl font-bold">
         ♟ Chess
       </Link>
@@ -43,15 +69,27 @@ export function NavBar() {
         ))}
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 md:gap-3">
         <SoundToggle />
         <ThemeToggle />
+        {/* Hamburger: without it, phones had no way to reach Play/Puzzles/
+            Leaderboard from any page except the home cards. */}
+        <button
+          className="md:hidden h-11 w-11 flex items-center justify-center rounded-full bg-white/50 dark:bg-white/10 text-gray-700 dark:text-gray-300"
+          onClick={() => setMobileOpen((v) => !v)}
+          aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
+        >
+          {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+        </button>
         {isAuthed ? (
-          <div className="relative">
+          <div className="relative" ref={accountRef}>
             <button
               onClick={() => setMenuOpen((v) => !v)}
-              className="h-9 w-9 rounded-full bg-violet-500 flex items-center justify-center text-white text-sm font-bold overflow-hidden"
+              className="h-11 w-11 rounded-full bg-violet-500 flex items-center justify-center text-white text-sm font-bold overflow-hidden"
               aria-label="Account menu"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
             >
               {account?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -97,12 +135,41 @@ export function NavBar() {
               </div>
             )}
           </div>
+        ) : authLoading ? (
+          // Reserve the space instead of flashing a "Sign in" button first.
+          <div className="h-11 w-11 rounded-full bg-white/50 dark:bg-white/10 animate-pulse" />
         ) : (
-          <Link href="/sign-in">
-            <PillButton variant="secondary">Sign in</PillButton>
-          </Link>
+          <PillLink href="/sign-in" variant="secondary">
+            Sign in
+          </PillLink>
         )}
       </div>
+
+      {mobileOpen && (
+        <div className="md:hidden absolute left-0 right-0 top-full px-4 pb-3 z-40">
+          <div className="rounded-2xl bg-card p-2 shadow-xl flex flex-col">
+            {links.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileOpen(false)}
+                className="px-4 py-3 rounded-xl text-sm text-white hover:bg-white/10"
+              >
+                {link.label}
+              </Link>
+            ))}
+            {!isAuthed && !authLoading && (
+              <Link
+                href="/sign-in"
+                onClick={() => setMobileOpen(false)}
+                className="px-4 py-3 rounded-xl text-sm text-white hover:bg-white/10"
+              >
+                sign in
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

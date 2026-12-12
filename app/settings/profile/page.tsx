@@ -46,6 +46,7 @@ export default function SettingsProfilePage() {
   // Account tab state
   const [newEmail, setNewEmail] = useState("");
   const [emailNote, setEmailNote] = useState<string | null>(null);
+  const [emailNoteError, setEmailNoteError] = useState(false);
   const [emailSaving, setEmailSaving] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -155,6 +156,8 @@ export default function SettingsProfilePage() {
     setEmailSaving(true);
     const { error } = await supabase.auth.updateUser({ email: newEmail.trim() });
     setEmailSaving(false);
+    // Errors must not render as neutral gray helper text — they're red.
+    setEmailNoteError(!!error);
     setEmailNote(
       error
         ? error.message
@@ -255,8 +258,11 @@ export default function SettingsProfilePage() {
                   </div>
                 )}
                 <div className="flex-1">
-                  <label className="text-[#a3a3a3] text-xs block mb-1">Avatar image URL</label>
+                  <label htmlFor="avatar-url" className="text-[#a3a3a3] text-xs block mb-1">
+                    Avatar image URL
+                  </label>
                   <Input
+                    id="avatar-url"
                     type="url"
                     placeholder="https://…"
                     defaultValue={account.avatar_url ?? ""}
@@ -265,8 +271,11 @@ export default function SettingsProfilePage() {
                 </div>
               </div>
 
-              <label className="text-[#a3a3a3] text-xs block mb-1">Display name</label>
+              <label htmlFor="display-name" className="text-[#a3a3a3] text-xs block mb-1">
+                Display name
+              </label>
               <Input
+                id="display-name"
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
@@ -374,7 +383,11 @@ export default function SettingsProfilePage() {
                   required
                   autoComplete="email"
                 />
-                {emailNote && <p className="text-[#a3a3a3] text-sm">{emailNote}</p>}
+                {emailNote && (
+                  <p className={emailNoteError ? "text-[#ef4444] text-sm" : "text-[#a3a3a3] text-sm"}>
+                    {emailNote}
+                  </p>
+                )}
                 <div>
                   <PillButton
                     type="submit"

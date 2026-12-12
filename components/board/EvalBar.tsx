@@ -13,8 +13,16 @@ export function EvalBar({ evalCp, mateIn }: { evalCp: number | null; mateIn: num
         transition={{ type: "spring", stiffness: 200, damping: 25 }}
         className="absolute bottom-0 left-0 right-0 bg-white"
       />
-      <div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-gray-500 rotate-90">
-        {mateIn ? `M${Math.abs(mateIn)}` : ((evalCp ?? 0) / 100).toFixed(1)}
+      <div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold rotate-90">
+        {mateIn ? (
+          // Sign + contrast: "M3" alone doesn't say *who* mates, and the
+          // label sits on whichever color the bar currently is.
+          <span style={{ color: mateIn > 0 ? "#111111" : "#f5f5f5" }}>
+            {mateIn > 0 ? `+M${mateIn}` : `\u2212M${Math.abs(mateIn)}`}
+          </span>
+        ) : (
+          <span className="text-gray-500">{((evalCp ?? 0) / 100).toFixed(1)}</span>
+        )}
       </div>
     </div>
   );

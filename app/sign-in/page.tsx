@@ -27,6 +27,16 @@ export default function SignInPage() {
     }
   }, []);
 
+  // Where to go after signing in — only same-site paths (invite links pass
+  // ?next=/play/XXXXXX). Falls back to the dashboard.
+  function safeNext(): string {
+    const raw = new URLSearchParams(window.location.search).get("next");
+    if (raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\")) {
+      return raw;
+    }
+    return "/dashboard";
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -58,7 +68,7 @@ export default function SignInPage() {
       );
       return;
     }
-    router.push("/dashboard");
+    router.push(safeNext());
     router.refresh();
   }
 
@@ -84,7 +94,7 @@ export default function SignInPage() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext())}`,
       },
     });
     if (error) {
@@ -142,6 +152,9 @@ export default function SignInPage() {
                   setMode("reset");
                   setError(null);
                   setNotice(null);
+                  // The reset form needs an email; a typed username would
+                  // trip the browser's type=email validation with no help.
+                  if (identity && !identity.includes("@")) setIdentity("");
                 }}
                 className="text-[#a3a3a3] text-sm underline hover:text-white transition-colors"
               >

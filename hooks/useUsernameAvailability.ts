@@ -10,7 +10,8 @@ export type UsernameStatus =
   | "invalid"
   | "checking"
   | "available"
-  | "taken";
+  | "taken"
+  | "unknown";
 
 // Debounced availability check against the username_available RPC.
 // Pass `exclude` (your current username) so your own name reads as free.
@@ -39,10 +40,18 @@ export function useUsernameAvailability(
 
     setStatus("checking");
     const timer = setTimeout(async () => {
-      const { data } = await createClient().rpc("username_available", {
-        p_username: value,
-      });
-      if (!cancelled) setStatus(data === true ? "available" : "taken");
+      try {
+        const { data, error } = await createClient().rpc("username_available", {
+          p_username: value,
+        });
+        if (cancelled) return;
+        // A network/RPC failure is not "taken" — reporting it that way
+        // blocks signup with a false error and no retry path.
+        if (error) setStatus("unknown");
+        else setStatus(data === true ? "available" : "taken");
+      } catch {
+        if (!cancelled) setStatus("unknown");
+      }
     }, 400);
 
     return () => {
@@ -72,5 +81,7 @@ export function usernameStatusText(status: UsernameStatus): {
       return { text: "username available", tone: "good" };
     case "taken":
       return { text: "that username is taken", tone: "bad" };
+    case "unknown":
+      return { text: "couldn't check availability — try again shortly", tone: "muted" };
   }
 }

@@ -5,10 +5,15 @@ import { Sun, Moon } from "lucide-react";
 import { Theme, getTheme, setTheme } from "@/lib/theme";
 
 export function ThemeToggle() {
+  // Render nothing until mounted: the server doesn't know the stored theme,
+  // so showing the default icon first would flash the wrong one for dark-mode
+  // users (and hydrate as a mismatch).
   const [theme, setThemeState] = useState<Theme>("light");
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setThemeState(getTheme());
+    setMounted(true);
   }, []);
 
   function toggle() {
@@ -20,11 +25,11 @@ export function ThemeToggle() {
   return (
     <button
       onClick={toggle}
-      className="p-2 text-gray-600 hover:text-black dark:text-gray-400 dark:hover:text-white"
+      className="h-11 w-11 flex items-center justify-center rounded-full text-gray-600 hover:bg-black/5 hover:text-black dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white"
       aria-label="Toggle theme"
-      aria-pressed={theme === "dark"}
+      aria-pressed={mounted ? theme === "dark" : undefined}
     >
-      {theme === "light" ? <Sun size={18} /> : <Moon size={18} />}
+      {mounted && (theme === "light" ? <Sun size={18} /> : <Moon size={18} />)}
     </button>
   );
 }

@@ -17,7 +17,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const db = createAdminClient() || supabase;
 
-  const { data: game } = await db.from("games").select("*").eq("id", params.id).maybeSingle();
+  const { data: game, error: fetchError } = await db
+    .from("games")
+    .select("*")
+    .eq("id", params.id)
+    .maybeSingle();
+  if (fetchError) {
+    return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
+  }
   if (!game) return NextResponse.json({ error: "Game not found" }, { status: 404 });
   if (game.status !== "active") return NextResponse.json({ error: "Game not active" }, { status: 400 });
 
@@ -27,6 +34,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const result = isWhite ? "0-1" : "1-0";
 
+  // status guard: if a mating move or another resignation finished the game
+  // first, this update matches 0 rows and no result (or Elo) is overwritten.
   const { data: updated, error } = await db
     .from("games")
     .update({
@@ -36,19 +45,28 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       ended_at: new Date().toISOString(),
     })
     .eq("id", params.id)
+    .eq("status", "active")
     .select()
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
+  }
+  if (!updated) {
+    return NextResponse.json({ error: "Game already ended" }, { status: 409 });
+  }
 
   if (game.is_rated) {
     const whiteScore = result === "1-0" ? 1 : 0;
-    const blackScore = 1 - whiteScore;
-    await db.rpc("apply_elo_update", {
-      p_game_id: params.id,
-      p_white_score: whiteScore,
-      p_black_score: blackScore,
-    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { error: eloError } = await db.rpc("apply_elo_update", {
+        p_game_id: params.id,
+        p_white_score: whiteScore,
+        p_black_score: 1 - whiteScore,
+      });
+      if (!eloError) break;
+      console.error(`apply_elo_update failed (attempt ${attempt + 1})`, eloError);
+    }
   }
 
   return NextResponse.json({ game: updated });
