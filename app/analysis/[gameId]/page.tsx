@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useCapturedPieces } from "@/hooks/useCapturedPieces";
 import { createClient } from "@/lib/supabase/client";
 import { analyzeGame, MoveAnalysis } from "@/lib/chess/analyzeGame";
+import { buildPgn, downloadPgn } from "@/lib/pgn";
 import { cn } from "@/lib/utils";
 
 interface MoveRow {
@@ -27,6 +28,7 @@ interface GameRow {
   black_player_id: string;
   result: string | null;
   result_reason: string | null;
+  pgn: string;
 }
 
 const CLASSIFICATION_COLOR: Record<MoveAnalysis["classification"], string> = {
@@ -84,7 +86,7 @@ export default function AnalysisPage() {
       try {
         const { data, error } = await supabase
           .from("games")
-          .select("id, white_player_id, black_player_id, result, result_reason")
+          .select("id, white_player_id, black_player_id, result, result_reason, pgn")
           .eq("id", gameId)
           .maybeSingle();
         if (error) throw error;
@@ -216,11 +218,30 @@ export default function AnalysisPage() {
     <div className="min-h-screen bg-page">
       <NavBar />
       <div className="px-4 md:px-8 py-8">
-        <h1 className="text-3xl font-bold lowercase text-[#0a0a0a] dark:text-[#f5f5f5] mb-1">analysis</h1>
-        <p className="text-gray-500 dark:text-gray-400 mb-8">
-          {names.white} vs {names.black}
-          {game?.result ? ` · ${game.result}${game.result_reason ? ` (${game.result_reason})` : ""}` : ""}
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-8">
+          <div>
+            <h1 className="text-3xl font-bold lowercase text-[#0a0a0a] dark:text-[#f5f5f5] mb-1">analysis</h1>
+            <p className="text-gray-500 dark:text-gray-400">
+              {names.white} vs {names.black}
+              {game?.result ? ` · ${game.result}${game.result_reason ? ` (${game.result_reason})` : ""}` : ""}
+            </p>
+          </div>
+          {game.pgn.trim() && (
+            <PillButton
+              variant="secondary"
+              className="!px-4 !py-2 text-sm"
+              onClick={() =>
+                downloadPgn(
+                  names.white,
+                  names.black,
+                  buildPgn({ white: names.white, black: names.black, result: game.result, movesPgn: game.pgn }),
+                )
+              }
+            >
+              Download PGN
+            </PillButton>
+          )}
+        </div>
 
         <div className="flex flex-col lg:flex-row items-start justify-center gap-6">
           <div className="flex w-full lg:w-auto items-stretch gap-3">

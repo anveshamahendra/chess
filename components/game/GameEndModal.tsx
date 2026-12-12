@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/Modal";
 import { PillButton } from "@/components/ui/PillButton";
+import { buildPgn, downloadPgn } from "@/lib/pgn";
 
 interface GameEndModalProps {
   open: boolean;
@@ -10,6 +11,9 @@ interface GameEndModalProps {
   reason: string | null;
   isWhite: boolean;
   gameId: string;
+  pgn: string;
+  whiteName: string;
+  blackName: string;
   rematchStatus: string | null;
   rematchRequestedByMe: boolean;
   rematchBusy: boolean;
@@ -36,6 +40,9 @@ export function GameEndModal({
   reason,
   isWhite,
   gameId,
+  pgn,
+  whiteName,
+  blackName,
   rematchStatus,
   rematchRequestedByMe,
   rematchBusy,
@@ -128,6 +135,19 @@ export function GameEndModal({
           >
             New game
           </PillButton>
+          <button
+            type="button"
+            className="mt-1 text-xs text-[#a3a3a3] underline underline-offset-2 hover:text-white transition-colors"
+            onClick={() =>
+              downloadPgn(
+                whiteName,
+                blackName,
+                buildPgn({ white: whiteName, black: blackName, result, movesPgn: pgn }),
+              )
+            }
+          >
+            Download PGN
+          </button>
         </div>
       </div>
     </Modal>

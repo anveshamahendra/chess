@@ -717,6 +717,9 @@ export default function PlayRoomPage() {
         reason={game.result_reason}
         isWhite={isWhite}
         gameId={game.id}
+        pgn={game.pgn}
+        whiteName={playerNames?.white ?? "White"}
+        blackName={playerNames?.black ?? "Black"}
         rematchStatus={game.rematch_status}
         rematchRequestedByMe={game.rematch_requested_by === user?.id}
         rematchBusy={rematchBusy}
