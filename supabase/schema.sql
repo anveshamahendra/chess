@@ -272,6 +272,7 @@ create table games (
   rematch_game_id uuid references games(id),
   rematch_requested_by uuid references profiles(id),
   rematch_status text check (rematch_status is null or rematch_status in ('pending', 'accepted')),
+  bot_difficulty text, -- vs-bot games: easy | medium | hard | master; null for human games
   created_at timestamp with time zone default now(),
   started_at timestamp with time zone,
   ended_at timestamp with time zone

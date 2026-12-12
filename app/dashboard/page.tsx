@@ -11,6 +11,7 @@ import { RecentGamesList, RecentGame } from "@/components/dashboard/RecentGamesL
 import { useAuth } from "@/hooks/useAuth";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { createClient } from "@/lib/supabase/client";
+import { botDisplayName } from "@/lib/botDifficulty";
 
 // recharts is heavy — keep it out of the initial dashboard chunk.
 const RatingChart = dynamic(
@@ -62,7 +63,7 @@ export default function DashboardPage() {
             .order("created_at", { ascending: true }),
           supabase
             .from("games")
-            .select("id, white_player_id, black_player_id, result, ended_at, white:profiles!games_white_player_id_fkey(display_name, username), black:profiles!games_black_player_id_fkey(display_name, username)")
+            .select("id, white_player_id, black_player_id, result, ended_at, bot_difficulty, white:profiles!games_white_player_id_fkey(display_name, username), black:profiles!games_black_player_id_fkey(display_name, username)")
             .or(`white_player_id.eq.${account.id},black_player_id.eq.${account.id}`)
             .eq("status", "completed")
             .order("ended_at", { ascending: false })
@@ -96,7 +97,10 @@ export default function DashboardPage() {
           const isWhite = g.white_player_id === account.id;
           const opponent = isWhite ? g.black : g.white;
           const opponentName =
-            opponent?.display_name ?? opponent?.username ?? "opponent";
+            opponent?.display_name ??
+            opponent?.username ??
+            botDisplayName(g.bot_difficulty) ??
+            "opponent";
           let result: RecentGame["result"] = "draw";
           if (g.result === "1-0") result = isWhite ? "win" : "loss";
           if (g.result === "0-1") result = isWhite ? "loss" : "win";
@@ -104,7 +108,8 @@ export default function DashboardPage() {
             id: g.id,
             opponentName,
             result,
-            ratingDelta: deltaByGame.get(g.id) ?? 0,
+            // Bot games are unrated and have no rating_history row.
+            ratingDelta: g.bot_difficulty ? null : deltaByGame.get(g.id) ?? 0,
             playedAt: g.ended_at ? new Date(g.ended_at).toLocaleDateString() : "",
           };
         });

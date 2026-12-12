@@ -4,7 +4,7 @@ export interface RecentGame {
   id: string;
   opponentName: string;
   result: "win" | "loss" | "draw";
-  ratingDelta: number;
+  ratingDelta: number | null;
   playedAt: string;
 }
 
@@ -33,8 +33,9 @@ export function RecentGamesList({ games }: { games: RecentGame[] }) {
             <div className="text-right">
               <p className={`text-sm font-bold capitalize ${RESULT_STYLES[g.result]}`}>{g.result}</p>
               <p className="text-[#a3a3a3] text-xs">
-                {g.ratingDelta >= 0 ? "+" : ""}
-                {g.ratingDelta}
+                {g.ratingDelta === null
+                  ? "unrated"
+                  : `${g.ratingDelta >= 0 ? "+" : ""}${g.ratingDelta}`}
               </p>
             </div>
           </Link>

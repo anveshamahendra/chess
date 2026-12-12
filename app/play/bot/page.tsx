@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { Chess, Square } from "chess.js";
 import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
@@ -17,7 +18,7 @@ import { playSound } from "@/lib/sounds";
 import { getBotMoveAsync, BotDifficulty } from "@/lib/chess/botEngine";
 import { getGameStatus } from "@/lib/chess/engine";
 import { cn } from "@/lib/utils";
-import { Bot, RotateCcw, Flag, Sparkles, RefreshCw, Undo2 } from "lucide-react";
+import { Bot, RotateCcw, Flag, Sparkles, RefreshCw, Undo2, LineChart } from "lucide-react";
 
 type ColorChoice = "white" | "black" | "random";
 
@@ -36,6 +37,7 @@ const TIME_CONTROLS = [
 ];
 
 export default function PlayBotPage() {
+  const router = useRouter();
   const [inGame, setInGame] = useState(false);
   const [difficulty, setDifficulty] = useState<BotDifficulty>("medium");
   const [colorChoice, setColorChoice] = useState<ColorChoice>("white");
@@ -56,6 +58,14 @@ export default function PlayBotPage() {
   // set (clock frozen, board read-only) and only the dialog hides.
   const [showEndModal, setShowEndModal] = useState(false);
 
+  // Persistence: the whole finished game is POSTed once (client DML on
+  // games/moves is revoked). The token discards a save that resolves after
+  // the user has already started the next game.
+  const [savedGameId, setSavedGameId] = useState<string | null>(null);
+  const gameStartedAtRef = useRef<Date>(new Date());
+  const saveAttemptedRef = useRef(false);
+  const gameTokenRef = useRef(0);
+
   // Clocks
   const [playerTimeMs, setPlayerTimeMs] = useState(0);
   const [botTimeMs, setBotTimeMs] = useState(0);
@@ -74,6 +84,10 @@ export default function PlayBotPage() {
     setGameOver(null);
     setShowEndModal(false);
     setIsBotThinking(false);
+    gameTokenRef.current += 1;
+    saveAttemptedRef.current = false;
+    setSavedGameId(null);
+    gameStartedAtRef.current = new Date();
 
     let chosenColor: "white" | "black" = "white";
     if (colorChoice === "random") {
@@ -143,6 +157,41 @@ export default function PlayBotPage() {
       });
     }
   }, [playerTimeMs, botTimeMs, inGame, gameOver, selectedTC.minutes, playerColor, endGame]);
+
+  // Hand the finished game to the server in one request: game row + moves.
+  // Fires once per game (saveAttemptedRef) after the final render that sets
+  // both gameOver and the last move, so `moves` is already complete here.
+  useEffect(() => {
+    if (!gameOver || saveAttemptedRef.current || moves.length === 0) return;
+    saveAttemptedRef.current = true;
+    const token = gameTokenRef.current;
+    fetch("/api/games/bot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        difficulty,
+        playerColor,
+        timeControlMinutes: selectedTC.minutes,
+        result: gameOver.result,
+        resultReason: gameOver.reason,
+        startedAt: gameStartedAtRef.current.toISOString(),
+        moves: moves.map((m) => ({
+          moveNumber: m.move_number,
+          playerColor: m.player_color,
+          san: m.san,
+          from: m.from_square,
+          to: m.to_square,
+          fenAfter: m.fen_after,
+          timeTakenMs: m.time_taken_ms ?? null,
+        })),
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.gameId && token === gameTokenRef.current) setSavedGameId(data.gameId);
+      })
+      .catch(() => {});
+  }, [gameOver, moves, difficulty, playerColor, selectedTC.minutes]);
 
   const triggerBotMove = useCallback(async () => {
     setIsBotThinking(true);
@@ -557,6 +606,16 @@ export default function PlayBotPage() {
               <RotateCcw className="h-4 w-4" />
               Change Settings / New Match
             </button>
+
+            {savedGameId && gameOver && (
+              <button
+                onClick={() => router.push(`/analysis/${savedGameId}`)}
+                className="flex items-center justify-center gap-2 rounded-2xl bg-card py-3 text-sm font-medium text-[#5b8def] hover:bg-[#181818] dark:hover:bg-[#242424] transition-colors"
+              >
+                <LineChart className="h-4 w-4" />
+                Analyze game
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -591,6 +650,15 @@ export default function PlayBotPage() {
               >
                 Change Difficulty / Settings
               </PillButton>
+              {savedGameId && (
+                <button
+                  type="button"
+                  onClick={() => router.push(`/analysis/${savedGameId}`)}
+                  className="mx-auto text-xs text-[#a3a3a3] underline underline-offset-2 hover:text-white transition-colors"
+                >
+                  Analyze game
+                </button>
+              )}
             </div>
           </div>
         </Modal>

@@ -12,6 +12,7 @@ import { useCapturedPieces } from "@/hooks/useCapturedPieces";
 import { createClient } from "@/lib/supabase/client";
 import { analyzeGame, MoveAnalysis } from "@/lib/chess/analyzeGame";
 import { buildPgn, downloadPgn } from "@/lib/pgn";
+import { botDisplayName } from "@/lib/botDifficulty";
 import { cn } from "@/lib/utils";
 
 interface MoveRow {
@@ -24,11 +25,12 @@ interface MoveRow {
 
 interface GameRow {
   id: string;
-  white_player_id: string;
-  black_player_id: string;
+  white_player_id: string | null;
+  black_player_id: string | null;
   result: string | null;
   result_reason: string | null;
   pgn: string;
+  bot_difficulty: string | null;
 }
 
 const CLASSIFICATION_COLOR: Record<MoveAnalysis["classification"], string> = {
@@ -89,7 +91,7 @@ export default function AnalysisPage() {
       try {
         const { data, error } = await supabase
           .from("games")
-          .select("id, white_player_id, black_player_id, result, result_reason, pgn")
+          .select("id, white_player_id, black_player_id, result, result_reason, pgn, bot_difficulty")
           .eq("id", gameId)
           .maybeSingle();
         if (error) throw error;
@@ -125,8 +127,10 @@ export default function AnalysisPage() {
   useEffect(() => {
     if (!game) return;
     async function loadNames() {
-      let whiteName = "White";
-      let blackName = "Black";
+      // In vs-bot games the bot side has no profile — label it from the
+      // stored difficulty instead of leaving a generic color name.
+      let whiteName = botDisplayName(game?.bot_difficulty ?? null) ?? "White";
+      let blackName = botDisplayName(game?.bot_difficulty ?? null) ?? "Black";
       if (game?.white_player_id) {
         const { data } = await supabase.from("profiles").select("username, display_name").eq("id", game.white_player_id).maybeSingle();
         if (data) whiteName = data.display_name ?? data.username;
