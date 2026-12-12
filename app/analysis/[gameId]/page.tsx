@@ -39,6 +39,8 @@ const CLASSIFICATION_COLOR: Record<MoveAnalysis["classification"], string> = {
   blunder: "#ef4444",
 };
 
+const CLASSIFICATIONS = new Set<string>(["best", "good", "inaccuracy", "mistake", "blunder"]);
+
 export default function AnalysisPage() {
   const { gameId } = useParams<{ gameId: string }>();
   const router = useRouter();
@@ -57,6 +59,7 @@ export default function AnalysisPage() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const analyzingRef = useRef(false);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -137,9 +140,47 @@ export default function AnalysisPage() {
     loadNames();
   }, [game, supabase]);
 
+  // Restore a previously saved run so revisiting this page skips the engine.
+  useEffect(() => {
+    if (!movesLoaded || moves.length === 0) return;
+    let active = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("game_analysis")
+          .select("move_id, eval_centipawns, eval_mate_in, classification, best_move_san")
+          .eq("game_id", gameId);
+        if (error || !active || !data || data.length !== moves.length) return;
+        const byId = new Map(data.map((r) => [r.move_id as string, r]));
+        const restored: MoveAnalysis[] = [];
+        for (const m of moves) {
+          const r = byId.get(m.id);
+          if (!r || typeof r.classification !== "string" || !CLASSIFICATIONS.has(r.classification)) {
+            return; // Partial or unknown run — treat as absent.
+          }
+          restored.push({
+            moveId: m.id,
+            evalCp: (r.eval_centipawns as number | null) ?? null,
+            mateIn: (r.eval_mate_in as number | null) ?? null,
+            bestMoveSan: (r.best_move_san as string | null) ?? "",
+            classification: r.classification as MoveAnalysis["classification"],
+          });
+        }
+        // A run that just started would be clobbered by this restore.
+        if (active && !analyzingRef.current) setAnalysis(restored);
+      } catch {
+        // No saved analysis — the Run button stays available.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [movesLoaded, moves, gameId, supabase]);
+
   async function runAnalysis() {
     const controller = new AbortController();
     abortRef.current = controller;
+    analyzingRef.current = true;
     setAnalyzing(true);
     setAnalysisError(null);
     setAnalysis(null);
@@ -154,6 +195,17 @@ export default function AnalysisPage() {
         }
       );
       setAnalysis(result);
+      // Persist through the API (client DML on game_analysis is revoked);
+      // failing to save is non-fatal — the result still shows for this visit.
+      fetch(`/api/games/${gameId}/analysis`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ results: result }),
+      })
+        .then((res) => {
+          if (!res.ok) console.warn("could not save analysis", res.status);
+        })
+        .catch(() => {});
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
         setAnalysisError(
@@ -161,6 +213,7 @@ export default function AnalysisPage() {
         );
       }
     } finally {
+      analyzingRef.current = false;
       setAnalyzing(false);
       setProgress(null);
     }
@@ -276,7 +329,7 @@ export default function AnalysisPage() {
               >
                 →
               </PillButton>
-              {(!analysis || analyzing) && (
+              {!analysis || analyzing ? (
                 <PillButton
                   variant="primary"
                   className="flex-1"
@@ -286,6 +339,10 @@ export default function AnalysisPage() {
                   {analyzing
                     ? `Analyzing… ${progress?.done ?? 0}/${progress?.total ?? moves.length}`
                     : "Run analysis"}
+                </PillButton>
+              ) : (
+                <PillButton variant="secondary" className="flex-1" onClick={runAnalysis}>
+                  Re-run
                 </PillButton>
               )}
             </div>
