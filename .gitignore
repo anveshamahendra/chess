@@ -5,3 +5,4 @@ node_modules/
 *.log
 *.err
 .vercel
+supabase/.temp/
