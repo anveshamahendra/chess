@@ -21,6 +21,7 @@ import { useCapturedPieces } from "@/hooks/useCapturedPieces";
 import { useAuth } from "@/hooks/useAuth";
 import { playSound } from "@/lib/sounds";
 import { createGame } from "@/lib/chess/engine";
+import { formatTimeControl } from "@/lib/timeControl";
 import { createClient } from "@/lib/supabase/client";
 import { Eye } from "lucide-react";
 
@@ -568,7 +569,11 @@ export default function PlayRoomPage() {
         <NavBar />
         <div className="flex justify-center px-4 py-10">
           <div className="w-full max-w-md rounded-[26px] bg-card p-8 text-center">
-            <h1 className="text-3xl font-bold lowercase text-white mb-2">waiting room</h1>
+            <h1 className="text-3xl font-bold lowercase text-white mb-1">waiting room</h1>
+            <p className="text-[#a3a3a3] text-xs mb-4">
+              {formatTimeControl(game.time_control_minutes, game.time_control_increment)} ·{" "}
+              {game.is_rated ? "Rated" : "Casual"}
+            </p>
             {actionError && (
               <p className="mb-4 rounded-xl bg-card-alt px-3 py-2 text-sm text-[#ef4444]">
                 {actionError}
@@ -691,6 +696,11 @@ export default function PlayRoomPage() {
               Spectating
             </div>
           )}
+          <div className="flex items-center justify-center gap-1.5 text-[#a3a3a3] text-xs">
+            {formatTimeControl(game.time_control_minutes, game.time_control_increment)}
+            <span className="text-white/20">·</span>
+            {game.is_rated ? "Rated" : "Casual"}
+          </div>
           <ClockDisplay
             label={
               playerNames
@@ -777,6 +787,8 @@ export default function PlayRoomPage() {
         pgn={game.pgn}
         whiteName={playerNames?.white ?? "White"}
         blackName={playerNames?.black ?? "Black"}
+        timeControlMinutes={game.time_control_minutes ?? null}
+        timeControlIncrement={game.time_control_increment ?? null}
         rematchStatus={isParticipant ? game.rematch_status : null}
         rematchRequestedByMe={game.rematch_requested_by === user?.id}
         rematchBusy={rematchBusy}

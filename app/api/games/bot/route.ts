@@ -48,6 +48,9 @@ export async function POST(req: NextRequest) {
   const difficulty = body?.difficulty;
   const playerColor = body?.playerColor;
   const minutes = body?.timeControlMinutes;
+  const increment = body?.timeControlIncrement ?? 0;
+  const playerTimeMs = body?.playerTimeMs;
+  const botTimeMs = body?.botTimeMs;
   const result = body?.result;
   const resultReason = body?.resultReason;
   const startedAtRaw = body?.startedAt;
@@ -61,6 +64,17 @@ export async function POST(req: NextRequest) {
   }
   if (!isInt(minutes, 0, 180)) {
     return NextResponse.json({ error: "Invalid time control" }, { status: 400 });
+  }
+  if (!isInt(increment, 0, 60)) {
+    return NextResponse.json({ error: "Invalid increment" }, { status: 400 });
+  }
+  // Final clock times are optional (older clients don't send them) but must
+  // be sane integers when present.
+  if (playerTimeMs !== undefined && !isInt(playerTimeMs, 0, 86_400_000)) {
+    return NextResponse.json({ error: "Invalid clock" }, { status: 400 });
+  }
+  if (botTimeMs !== undefined && !isInt(botTimeMs, 0, 86_400_000)) {
+    return NextResponse.json({ error: "Invalid clock" }, { status: 400 });
   }
   if (!RESULTS.has(result)) {
     return NextResponse.json({ error: "Invalid result" }, { status: 400 });
@@ -142,6 +156,16 @@ export async function POST(req: NextRequest) {
       result_reason: resultReason,
       is_rated: false,
       time_control_minutes: minutes,
+      time_control_increment: increment,
+      // Timed games keep their final clock so a replay in the play page shows
+      // the real finish; casual games leave the clocks null.
+      ...(minutes > 0 &&
+      isInt(playerTimeMs, 0, 86_400_000) &&
+      isInt(botTimeMs, 0, 86_400_000)
+        ? playerColor === "white"
+          ? { white_time_remaining_ms: playerTimeMs, black_time_remaining_ms: botTimeMs }
+          : { white_time_remaining_ms: botTimeMs, black_time_remaining_ms: playerTimeMs }
+        : {}),
       fen_current: chess.fen(),
       pgn: chess.pgn(),
       bot_difficulty: difficulty,

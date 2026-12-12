@@ -8,6 +8,7 @@ import { PillButton } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
 import { botDisplayName } from "@/lib/botDifficulty";
+import { formatTimeControl } from "@/lib/timeControl";
 
 interface WatchGame {
   id: string;
@@ -15,6 +16,7 @@ interface WatchGame {
   status: string;
   result: string | null;
   time_control_minutes: number;
+  time_control_increment: number;
   started_at: string | null;
   ended_at: string | null;
   bot_difficulty: string | null;
@@ -23,7 +25,7 @@ interface WatchGame {
 }
 
 const GAME_SELECT =
-  "id, room_code, status, result, time_control_minutes, started_at, ended_at, bot_difficulty, " +
+  "id, room_code, status, result, time_control_minutes, time_control_increment, started_at, ended_at, bot_difficulty, " +
   "white:profiles!games_white_player_id_fkey(username, display_name), " +
   "black:profiles!games_black_player_id_fkey(username, display_name)";
 
@@ -154,7 +156,7 @@ export default function WatchPage() {
                             {playerName(g, "white")} <span className="text-[#a3a3a3] font-normal">vs</span> {playerName(g, "black")}
                           </p>
                           <p className="text-[#a3a3a3] text-xs mt-0.5">
-                            {g.time_control_minutes} min
+                            {formatTimeControl(g.time_control_minutes, g.time_control_increment)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -188,7 +190,8 @@ export default function WatchPage() {
                             {playerName(g, "white")} <span className="text-[#a3a3a3] font-normal">vs</span> {playerName(g, "black")}
                           </p>
                           <p className="text-[#a3a3a3] text-xs mt-0.5">
-                            {g.time_control_minutes} min · {formatDate(g.ended_at)}
+                            {formatTimeControl(g.time_control_minutes, g.time_control_increment)} ·{" "}
+                            {formatDate(g.ended_at)}
                           </p>
                         </div>
                         <span className="shrink-0 rounded-lg bg-card-alt px-2.5 py-1 text-sm font-mono text-white">

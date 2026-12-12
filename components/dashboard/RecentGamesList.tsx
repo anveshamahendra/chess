@@ -5,6 +5,7 @@ export interface RecentGame {
   opponentName: string;
   result: "win" | "loss" | "draw";
   ratingDelta: number | null;
+  tcLabel: string;
   playedAt: string;
 }
 
@@ -28,7 +29,9 @@ export function RecentGamesList({ games }: { games: RecentGame[] }) {
           >
             <div>
               <p className="text-white text-[15px]">vs {g.opponentName}</p>
-              <p className="text-[#a3a3a3] text-xs">{g.playedAt}</p>
+              <p className="text-[#a3a3a3] text-xs">
+                {g.tcLabel} · {g.playedAt}
+              </p>
             </div>
             <div className="text-right">
               <p className={`text-sm font-bold capitalize ${RESULT_STYLES[g.result]}`}>{g.result}</p>

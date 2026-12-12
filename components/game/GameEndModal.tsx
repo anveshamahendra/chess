@@ -17,6 +17,8 @@ interface GameEndModalProps {
   pgn: string;
   whiteName: string;
   blackName: string;
+  timeControlMinutes: number | null;
+  timeControlIncrement: number | null;
   rematchStatus: string | null;
   rematchRequestedByMe: boolean;
   rematchBusy: boolean;
@@ -47,6 +49,8 @@ export function GameEndModal({
   pgn,
   whiteName,
   blackName,
+  timeControlMinutes,
+  timeControlIncrement,
   rematchStatus,
   rematchRequestedByMe,
   rematchBusy,
@@ -156,7 +160,14 @@ export function GameEndModal({
               downloadPgn(
                 whiteName,
                 blackName,
-                buildPgn({ white: whiteName, black: blackName, result, movesPgn: pgn }),
+                buildPgn({
+                  white: whiteName,
+                  black: blackName,
+                  result,
+                  movesPgn: pgn,
+                  timeControlMinutes,
+                  timeControlIncrement,
+                }),
               )
             }
           >

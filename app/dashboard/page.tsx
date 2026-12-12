@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { createClient } from "@/lib/supabase/client";
 import { botDisplayName } from "@/lib/botDifficulty";
+import { formatTimeControl } from "@/lib/timeControl";
 
 // recharts is heavy — keep it out of the initial dashboard chunk.
 const RatingChart = dynamic(
@@ -63,7 +64,7 @@ export default function DashboardPage() {
             .order("created_at", { ascending: true }),
           supabase
             .from("games")
-            .select("id, white_player_id, black_player_id, result, ended_at, bot_difficulty, white:profiles!games_white_player_id_fkey(display_name, username), black:profiles!games_black_player_id_fkey(display_name, username)")
+            .select("id, white_player_id, black_player_id, result, ended_at, bot_difficulty, time_control_minutes, time_control_increment, white:profiles!games_white_player_id_fkey(display_name, username), black:profiles!games_black_player_id_fkey(display_name, username)")
             .or(`white_player_id.eq.${account.id},black_player_id.eq.${account.id}`)
             .eq("status", "completed")
             .order("ended_at", { ascending: false })
@@ -110,6 +111,7 @@ export default function DashboardPage() {
             result,
             // Bot games are unrated and have no rating_history row.
             ratingDelta: g.bot_difficulty ? null : deltaByGame.get(g.id) ?? 0,
+            tcLabel: formatTimeControl(g.time_control_minutes, g.time_control_increment),
             playedAt: g.ended_at ? new Date(g.ended_at).toLocaleDateString() : "",
           };
         });

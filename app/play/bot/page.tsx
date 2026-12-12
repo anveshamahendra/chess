@@ -17,6 +17,7 @@ import { useCapturedPieces } from "@/hooks/useCapturedPieces";
 import { playSound } from "@/lib/sounds";
 import { getBotMoveAsync, BotDifficulty } from "@/lib/chess/botEngine";
 import { getGameStatus } from "@/lib/chess/engine";
+import { TIME_CONTROL_PRESETS, TimeControl } from "@/lib/timeControl";
 import { cn } from "@/lib/utils";
 import { Bot, RotateCcw, Flag, Sparkles, RefreshCw, Undo2, LineChart } from "lucide-react";
 
@@ -29,11 +30,9 @@ const DIFFICULTIES: { id: BotDifficulty; name: string; elo: number; desc: string
   { id: "master", name: "Master", elo: 2200, desc: "Deep alpha-beta search", color: "text-purple-400" },
 ];
 
-const TIME_CONTROLS = [
-  { label: "Casual (∞)", minutes: 0 },
-  { label: "3 min", minutes: 3 },
-  { label: "5 min", minutes: 5 },
-  { label: "10 min", minutes: 10 },
+const TIME_CONTROLS: TimeControl[] = [
+  { label: "Casual (∞)", minutes: 0, increment: 0 },
+  ...TIME_CONTROL_PRESETS,
 ];
 
 export default function PlayBotPage() {
@@ -70,6 +69,10 @@ export default function PlayBotPage() {
   const [playerTimeMs, setPlayerTimeMs] = useState(0);
   const [botTimeMs, setBotTimeMs] = useState(0);
 
+  // Clock snapshot before each ply, so undo rewinds time the same way it
+  // rewinds the board — otherwise undo+replay could farm the increment.
+  const clockHistoryRef = useRef<{ playerMs: number; botMs: number }[]>([]);
+
   const botTimerRef = useRef<NodeJS.Timeout | null>(null);
   const history = usePlyCursor(moves.length);
 
@@ -88,6 +91,7 @@ export default function PlayBotPage() {
     saveAttemptedRef.current = false;
     setSavedGameId(null);
     gameStartedAtRef.current = new Date();
+    clockHistoryRef.current = [];
 
     let chosenColor: "white" | "black" = "white";
     if (colorChoice === "random") {
@@ -172,6 +176,9 @@ export default function PlayBotPage() {
         difficulty,
         playerColor,
         timeControlMinutes: selectedTC.minutes,
+        timeControlIncrement: selectedTC.increment,
+        playerTimeMs: Math.round(playerTimeMs),
+        botTimeMs: Math.round(botTimeMs),
         result: gameOver.result,
         resultReason: gameOver.reason,
         startedAt: gameStartedAtRef.current.toISOString(),
@@ -191,7 +198,7 @@ export default function PlayBotPage() {
         if (data?.gameId && token === gameTokenRef.current) setSavedGameId(data.gameId);
       })
       .catch(() => {});
-  }, [gameOver, moves, difficulty, playerColor, selectedTC.minutes]);
+  }, [gameOver, moves, difficulty, playerColor, selectedTC, playerTimeMs, botTimeMs]);
 
   const triggerBotMove = useCallback(async () => {
     setIsBotThinking(true);
@@ -213,6 +220,11 @@ export default function PlayBotPage() {
         });
 
         if (moveResult) {
+          // Snapshot pre-move clocks before charging the increment (see undo).
+          clockHistoryRef.current.push({ playerMs: playerTimeMs, botMs: botTimeMs });
+          if (selectedTC.increment > 0 && selectedTC.minutes > 0) {
+            setBotTimeMs((prev) => prev + selectedTC.increment * 1000);
+          }
           const newFen = chess.fen();
           setFen(newFen);
 
@@ -256,7 +268,7 @@ export default function PlayBotPage() {
         setIsBotThinking(false);
       }
     }, delay);
-  }, [chess, difficulty, moves.length, playerColor, endGame]);
+  }, [chess, difficulty, moves.length, playerColor, endGame, selectedTC, playerTimeMs, botTimeMs]);
 
   // Trigger bot's first move if bot is White
   useEffect(() => {
@@ -281,6 +293,12 @@ export default function PlayBotPage() {
       try {
         const moveResult = chess.move({ from, to, promotion });
         if (!moveResult) return;
+
+        // Snapshot pre-move clocks before charging the increment (see undo).
+        clockHistoryRef.current.push({ playerMs: playerTimeMs, botMs: botTimeMs });
+        if (selectedTC.increment > 0 && selectedTC.minutes > 0) {
+          setPlayerTimeMs((prev) => prev + selectedTC.increment * 1000);
+        }
 
         const newFen = chess.fen();
         setFen(newFen);
@@ -322,7 +340,7 @@ export default function PlayBotPage() {
         // Invalid move
       }
     },
-    [gameOver, isBotThinking, chess, playerColor, moves.length, endGame],
+    [gameOver, isBotThinking, chess, playerColor, moves.length, endGame, selectedTC, playerTimeMs, botTimeMs],
   );
 
   const handleResign = () => {
@@ -346,6 +364,16 @@ export default function PlayBotPage() {
     const pliesToUndo = isPlayerTurn ? Math.min(2, moves.length) : 1;
     for (let i = 0; i < pliesToUndo; i++) {
       chess.undo();
+    }
+
+    // Rewind the clocks to the snapshot taken before the first undone ply —
+    // without this, undo + replay would let a player keep banking increments.
+    const snapshots = clockHistoryRef.current;
+    const snapshotCount = Math.min(pliesToUndo, snapshots.length);
+    if (snapshotCount > 0) {
+      const popped = snapshots.splice(snapshots.length - snapshotCount, snapshotCount);
+      setPlayerTimeMs(popped[0].playerMs);
+      setBotTimeMs(popped[0].botMs);
     }
 
     setFen(chess.fen());

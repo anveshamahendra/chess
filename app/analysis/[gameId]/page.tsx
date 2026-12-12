@@ -31,6 +31,8 @@ interface GameRow {
   result_reason: string | null;
   pgn: string;
   bot_difficulty: string | null;
+  time_control_minutes: number | null;
+  time_control_increment: number | null;
 }
 
 const CLASSIFICATION_COLOR: Record<MoveAnalysis["classification"], string> = {
@@ -91,7 +93,7 @@ export default function AnalysisPage() {
       try {
         const { data, error } = await supabase
           .from("games")
-          .select("id, white_player_id, black_player_id, result, result_reason, pgn, bot_difficulty")
+          .select("id, white_player_id, black_player_id, result, result_reason, pgn, bot_difficulty, time_control_minutes, time_control_increment")
           .eq("id", gameId)
           .maybeSingle();
         if (error) throw error;
@@ -291,7 +293,14 @@ export default function AnalysisPage() {
                 downloadPgn(
                   names.white,
                   names.black,
-                  buildPgn({ white: names.white, black: names.black, result: game.result, movesPgn: game.pgn }),
+                  buildPgn({
+                    white: names.white,
+                    black: names.black,
+                    result: game.result,
+                    movesPgn: game.pgn,
+                    timeControlMinutes: game.time_control_minutes,
+                    timeControlIncrement: game.time_control_increment,
+                  }),
                 )
               }
             >

@@ -1,6 +1,8 @@
 // PGN export for finished games. The DB stores the bare move list (chess.js
 // pgn() with no headers), so the standard seven-tag roster is added here.
 
+import { pgnTimeControl } from "@/lib/timeControl";
+
 const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -22,6 +24,8 @@ export function buildPgn(opts: {
   black: string;
   result: string | null;
   movesPgn: string;
+  timeControlMinutes?: number | null;
+  timeControlIncrement?: number | null;
 }): string {
   const result = opts.result && /^\d+-\d+$|^\d+\/\d+-\d+\/\d+$/.test(opts.result)
     ? opts.result
@@ -35,6 +39,11 @@ export function buildPgn(opts: {
     `[White "${headerValue(opts.white)}"]`,
     `[Black "${headerValue(opts.black)}"]`,
     `[Result "${result}"]`,
+    // Only emit when the caller knows the clock — a missing value means the
+    // time control wasn't recorded, not that the game was untimed.
+    ...(opts.timeControlMinutes !== undefined && opts.timeControlMinutes !== null
+      ? [`[TimeControl "${pgnTimeControl(opts.timeControlMinutes, opts.timeControlIncrement)}"]`]
+      : []),
   ].join("\n");
 
   // chess.js omits the trailing result token when no headers are set.

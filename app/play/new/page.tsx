@@ -6,15 +6,11 @@ import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { useMyAccount } from "@/hooks/useMyAccount";
+import { TIME_CONTROL_PRESETS, TimeControl } from "@/lib/timeControl";
 import { cn } from "@/lib/utils";
 import { Radar } from "lucide-react";
 
-const TIME_CONTROLS = [
-  { label: "3 min", minutes: 3, increment: 0 },
-  { label: "5 min", minutes: 5, increment: 0 },
-  { label: "10 min", minutes: 10, increment: 0 },
-  { label: "15 | 10", minutes: 15, increment: 10 },
-];
+const TIME_CONTROLS: TimeControl[] = TIME_CONTROL_PRESETS;
 
 export default function NewGamePage() {
   const { isAuthed, loading: authLoading } = useAuth();
