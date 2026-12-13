@@ -18,7 +18,12 @@ const RESULT_STYLES: Record<RecentGame["result"], string> = {
 export function RecentGamesList({ games }: { games: RecentGame[] }) {
   return (
     <div className="rounded-2xl bg-card p-5">
-      <p className="text-[#a3a3a3] text-sm mb-4">Recent games</p>
+      <div className="flex items-center justify-between mb-4">
+        <p className="text-[#a3a3a3] text-sm">Recent games</p>
+        <Link href="/games" className="text-xs text-[#5b8def] hover:underline">
+          View all
+        </Link>
+      </div>
       {games.length === 0 && <p className="text-[#a3a3a3]/60 text-sm">No games played yet.</p>}
       <div className="divide-y divide-white/5">
         {games.map((g) => (

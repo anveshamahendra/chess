@@ -7,6 +7,7 @@ import { NavBar } from "@/components/nav/NavBar";
 import { PillButton, PillLink } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
+import { botDisplayName } from "@/lib/botDifficulty";
 
 interface MemberProfile {
   id: string;
@@ -21,6 +22,16 @@ interface MemberProfile {
   draws: number;
 }
 
+interface ProfileGame {
+  id: string;
+  result: string | null;
+  ended_at: string | null;
+  bot_difficulty: string | null;
+  white_player_id: string | null;
+  white: { username: string; display_name: string } | null;
+  black: { username: string; display_name: string } | null;
+}
+
 type Status = "loading" | "found" | "missing" | "signin" | "error";
 
 export default function MemberPage() {
@@ -30,6 +41,7 @@ export default function MemberPage() {
 
   const [status, setStatus] = useState<Status>("loading");
   const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [recent, setRecent] = useState<ProfileGame[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -58,6 +70,20 @@ export default function MemberPage() {
         if (data) {
           setProfile(data as MemberProfile);
           setStatus("found");
+          // Their last few finished games: spectator RLS lets any signed-in
+          // user read games that have left the waiting room.
+          const { data: recentGames } = await supabase
+            .from("games")
+            .select(
+              "id, result, ended_at, bot_difficulty, white_player_id, " +
+                "white:profiles!games_white_player_id_fkey(username, display_name), " +
+                "black:profiles!games_black_player_id_fkey(username, display_name)"
+            )
+            .or(`white_player_id.eq.${data.id},black_player_id.eq.${data.id}`)
+            .eq("status", "completed")
+            .order("ended_at", { ascending: false, nullsFirst: false })
+            .limit(5);
+          if (!cancelled) setRecent((recentGames ?? []) as unknown as ProfileGame[]);
         } else {
           setStatus("missing");
         }
@@ -164,6 +190,51 @@ export default function MemberPage() {
                   <p className="text-[#a3a3a3] text-xs">draws</p>
                 </div>
               </div>
+
+              {recent.length > 0 && (
+                <div className="w-full mt-6 text-left">
+                  <p className="text-[#a3a3a3] text-xs mb-2">Recent games</p>
+                  <div className="divide-y divide-white/5 rounded-2xl bg-card-alt overflow-hidden">
+                    {recent.map((g) => {
+                      const iAmWhite = g.white_player_id === profile.id;
+                      const opponent = iAmWhite ? g.black : g.white;
+                      const opponentName =
+                        opponent?.display_name ??
+                        opponent?.username ??
+                        botDisplayName(g.bot_difficulty) ??
+                        "Opponent";
+                      const outcome =
+                        g.result === "1/2-1/2"
+                          ? "draw"
+                          : (g.result === "1-0") === iAmWhite
+                            ? "win"
+                            : "loss";
+                      const label = outcome === "win" ? "W" : outcome === "loss" ? "L" : "D";
+                      const color =
+                        outcome === "win"
+                          ? "text-[#34c77b]"
+                          : outcome === "loss"
+                            ? "text-[#ef4444]"
+                            : "text-[#a3a3a3]";
+                      return (
+                        <Link
+                          key={g.id}
+                          href={`/analysis/${g.id}`}
+                          className="flex items-center justify-between px-4 py-3 hover:bg-white/[0.03] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-white text-sm truncate">vs {opponentName}</p>
+                            <p className="text-[#a3a3a3] text-xs">
+                              {g.ended_at ? new Date(g.ended_at).toLocaleDateString() : ""}
+                            </p>
+                          </div>
+                          <span className={`text-sm font-bold ${color}`}>{label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
