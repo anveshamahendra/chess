@@ -10,7 +10,8 @@ import { CapturedPieces } from "@/components/game/CapturedPieces";
 import { useAuth } from "@/hooks/useAuth";
 import { useCapturedPieces } from "@/hooks/useCapturedPieces";
 import { createClient } from "@/lib/supabase/client";
-import { analyzeGame, MoveAnalysis } from "@/lib/chess/analyzeGame";
+import { analyzeGame, MoveAnalysis, CLASSIFICATION_COLOR } from "@/lib/chess/analyzeGame";
+import { EvalGraph } from "@/components/analysis/EvalGraph";
 import { buildPgn, downloadPgn } from "@/lib/pgn";
 import { botDisplayName } from "@/lib/botDifficulty";
 import { cn } from "@/lib/utils";
@@ -35,14 +36,6 @@ interface GameRow {
   time_control_increment: number | null;
 }
 
-const CLASSIFICATION_COLOR: Record<MoveAnalysis["classification"], string> = {
-  best: "#34c77b",
-  good: "#5b8def",
-  inaccuracy: "#f5a524",
-  mistake: "#ec4899",
-  blunder: "#ef4444",
-};
-
 const CLASSIFICATIONS = new Set<string>(["best", "good", "inaccuracy", "mistake", "blunder"]);
 
 export default function AnalysisPage() {
@@ -62,6 +55,9 @@ export default function AnalysisPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  // Higher depth = sharper but much slower in WASM; the pick only applies to
+  // the next run, and saved runs restore regardless of their original depth.
+  const [depth, setDepth] = useState(14);
   const abortRef = useRef<AbortController | null>(null);
   const analyzingRef = useRef(false);
 
@@ -195,6 +191,7 @@ export default function AnalysisPage() {
       const result = await analyzeGame(
         moves.map((m) => ({ id: m.id, fen_after: m.fen_after })),
         {
+          depth,
           signal: controller.signal,
           onProgress: (done, total) => setProgress({ done, total }),
           onUpdate: (partial) => setAnalysis(partial),
@@ -359,6 +356,30 @@ export default function AnalysisPage() {
                 </PillButton>
               )}
             </div>
+
+            <div className="flex items-center justify-between rounded-2xl bg-card px-4 py-2.5">
+              <label htmlFor="engine-depth" className="text-xs text-[#a3a3a3]">
+                Engine depth
+              </label>
+              <select
+                id="engine-depth"
+                value={depth}
+                onChange={(e) => setDepth(Number(e.target.value))}
+                disabled={analyzing}
+                className="bg-white/5 rounded-lg px-2 py-1 text-white text-xs outline-none disabled:opacity-50"
+              >
+                {[12, 14, 16, 18].map((d) => (
+                  <option key={d} value={d} className="bg-card text-white">
+                    {d}
+                    {d === 14 ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {analysis && (
+              <EvalGraph analysis={analysis} cursor={cursor} onSeek={setCursor} />
+            )}
 
             {movesLoaded && moves.length === 0 && !loadError && (
               <p className="text-[#a3a3a3] text-sm">This game has no moves to analyze.</p>

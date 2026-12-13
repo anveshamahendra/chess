@@ -9,10 +9,22 @@ export interface MoveAnalysis {
   classification: "best" | "good" | "inaccuracy" | "mistake" | "blunder";
 }
 
+// Shared by the move list and the eval graph so a "blunder" is always red.
+export const CLASSIFICATION_COLOR: Record<MoveAnalysis["classification"], string> = {
+  best: "#34c77b",
+  good: "#5b8def",
+  inaccuracy: "#f5a524",
+  mistake: "#ec4899",
+  blunder: "#ef4444",
+};
+
 export interface AnalyzeOptions {
   onProgress?: (done: number, total: number) => void;
   onUpdate?: (results: MoveAnalysis[]) => void;
   signal?: AbortSignal;
+  // Search depth per position. Higher is sharper but much slower in WASM;
+  // clamped so a stray value can't freeze the tab for minutes.
+  depth?: number;
 }
 
 const START_FEN = new Chess().fen();
@@ -65,11 +77,12 @@ export async function analyzeGame(
   options: AnalyzeOptions = {}
 ): Promise<MoveAnalysis[]> {
   const { onProgress, onUpdate, signal } = options;
+  const depth = Math.max(10, Math.min(20, Math.round(options.depth ?? 14)));
   const results: MoveAnalysis[] = [];
 
   // Baseline: evaluate the starting position once. Its eval replaces the old
   // assumed-zero baseline, and its best move is the best try for move 1.
-  const start = await evaluatePosition(START_FEN, 14, signal);
+  const start = await evaluatePosition(START_FEN, depth, signal);
   const startPerspective = toWhitePerspective(START_FEN, start.evalCp, start.mateIn);
   let previousEval =
     startPerspective.whiteCp ?? (startPerspective.whiteMate ? startPerspective.whiteMate * 1000 : 0);
@@ -88,7 +101,7 @@ export async function analyzeGame(
     const move = moves[i];
     const { evalCp, mateIn, bestMove } = await evaluatePosition(
       chessFen(move.fen_after),
-      14,
+      depth,
       signal
     );
     const { whiteCp, whiteMate } = toWhitePerspective(move.fen_after, evalCp, mateIn);
