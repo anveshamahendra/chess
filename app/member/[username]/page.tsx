@@ -8,6 +8,7 @@ import { PillButton, PillLink } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
 import { botDisplayName } from "@/lib/botDifficulty";
+import { useNotifications } from "@/components/notifications/NotificationsProvider";
 
 interface MemberProfile {
   id: string;
@@ -37,6 +38,7 @@ type Status = "loading" | "found" | "missing" | "signin" | "error";
 export default function MemberPage() {
   const { username } = useParams<{ username: string }>();
   const { isAuthed, loading: authLoading } = useAuth();
+  const { onlineUserIds } = useNotifications();
   const supabase = createClient();
 
   const [status, setStatus] = useState<Status>("loading");
@@ -161,8 +163,11 @@ export default function MemberPage() {
                   {(profile.display_name ?? profile.username)[0]?.toUpperCase()}
                 </div>
               )}
-              <h1 className="text-2xl font-bold text-white">
+              <h1 className="text-2xl font-bold text-white flex items-center justify-center gap-2">
                 {profile.display_name ?? profile.username}
+                {onlineUserIds.has(profile.id) && (
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#34c77b]" title="Online" />
+                )}
               </h1>
               <p className="text-[#a3a3a3] text-sm mb-6">@{profile.username}</p>
 

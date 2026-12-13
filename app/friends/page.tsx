@@ -7,9 +7,11 @@ import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
+import { useNotifications } from "@/components/notifications/NotificationsProvider";
 import { UserPlus, Gamepad2, Check, X, Clock } from "lucide-react";
 
 interface ProfileLite {
+  id: string;
   username: string;
   display_name: string | null;
   avatar_url: string | null;
@@ -33,7 +35,7 @@ interface InviteRow {
   white: { username: string; display_name: string | null } | null;
 }
 
-const PROFILE_COLS = "username, display_name, avatar_url, avatar_color, rating";
+const PROFILE_COLS = "id, username, display_name, avatar_url, avatar_color, rating";
 
 function Avatar({ profile }: { profile: ProfileLite }) {
   const name = profile.display_name ?? profile.username;
@@ -50,11 +52,14 @@ function Avatar({ profile }: { profile: ProfileLite }) {
   );
 }
 
-function PlayerLine({ profile }: { profile: ProfileLite }) {
+function PlayerLine({ profile, online }: { profile: ProfileLite; online?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="text-white text-sm font-medium truncate">
+      <p className="text-white text-sm font-medium truncate flex items-center gap-1.5">
         {profile.display_name ?? profile.username}
+        {online && (
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#34c77b]" title="Online" />
+        )}
       </p>
       <p className="text-[#a3a3a3] text-xs truncate">
         @{profile.username} · {profile.rating}
@@ -65,6 +70,7 @@ function PlayerLine({ profile }: { profile: ProfileLite }) {
 
 export default function FriendsPage() {
   const { user, isAuthed, loading: authLoading } = useAuth();
+  const { onlineUserIds } = useNotifications();
   const router = useRouter();
   const supabase = createClient();
 
@@ -357,7 +363,7 @@ export default function FriendsPage() {
                       <div key={row.id} className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <Avatar profile={profile} />
-                          <PlayerLine profile={profile} />
+                          <PlayerLine profile={profile} online={onlineUserIds.has(profile.id)} />
                         </div>
                         <div className="flex gap-2 shrink-0">
                           <button
@@ -405,7 +411,7 @@ export default function FriendsPage() {
                           className="flex items-center gap-3 min-w-0 hover:opacity-80 transition-opacity"
                         >
                           <Avatar profile={profile} />
-                          <PlayerLine profile={profile} />
+                          <PlayerLine profile={profile} online={onlineUserIds.has(profile.id)} />
                         </Link>
                         <div className="flex gap-2 shrink-0">
                           <button
@@ -446,7 +452,7 @@ export default function FriendsPage() {
                       <div key={row.id} className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <Avatar profile={profile} />
-                          <PlayerLine profile={profile} />
+                          <PlayerLine profile={profile} online={onlineUserIds.has(profile.id)} />
                         </div>
                         <button
                           onClick={() => respond(row.id, "cancel")}

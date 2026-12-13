@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { PWARegister } from "@/components/PWARegister";
+import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -57,7 +58,9 @@ export default function RootLayout({
             __html: `(function(){try{var t=localStorage.getItem("chess-theme");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(t==="dark"){document.documentElement.classList.add("dark");}}catch(e){}})();`,
           }}
         />
-        {children}
+        <NotificationsProvider>
+          {children}
+        </NotificationsProvider>
         <PWARegister />
       </body>
     </html>
