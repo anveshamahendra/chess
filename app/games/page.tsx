@@ -205,12 +205,12 @@ export default function GamesPage() {
       <NavBar />
       <div className="max-w-3xl mx-auto px-4 py-8">
         <div className="flex items-baseline justify-between mb-1">
-          <h1 className="text-3xl font-bold text-white">My games</h1>
+          <h1 className="text-3xl font-bold lowercase text-[#0a0a0a] dark:text-[#f5f5f5]">my games</h1>
           {totalCount !== null && (
-            <span className="text-[#a3a3a3] text-sm">{totalCount} total</span>
+            <span className="text-gray-600 dark:text-[#a3a3a3] text-sm">{totalCount} total</span>
           )}
         </div>
-        <p className="text-[#a3a3a3] text-sm mb-6">Your finished games, newest first.</p>
+        <p className="text-gray-600 dark:text-[#a3a3a3] text-sm mb-6">Your finished games, newest first.</p>
 
         {!user && !authLoading && (
           <div className="rounded-2xl bg-card p-8 text-center">
@@ -232,7 +232,7 @@ export default function GamesPage() {
                     className={cn(
                       "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
                       resultFilter === f.value
-                        ? "bg-white text-[#0a0a0a]"
+                        ? "bg-white text-[#0a0a0a] shadow-sm ring-1 ring-black/10 dark:ring-0"
                         : "bg-card-alt text-[#a3a3a3] hover:text-white"
                     )}
                   >
@@ -248,7 +248,7 @@ export default function GamesPage() {
                     className={cn(
                       "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
                       typeFilter === f.value
-                        ? "bg-white text-[#0a0a0a]"
+                        ? "bg-white text-[#0a0a0a] shadow-sm ring-1 ring-black/10 dark:ring-0"
                         : "bg-card-alt text-[#a3a3a3] hover:text-white"
                     )}
                   >
@@ -258,11 +258,11 @@ export default function GamesPage() {
               </div>
             </div>
 
-            {loading && <p className="text-[#a3a3a3]">Loading games…</p>}
+            {loading && <p className="text-gray-600 dark:text-[#a3a3a3]">Loading games…</p>}
             {error && <p className="text-[#ef4444]">{error}</p>}
 
             {!loading && !error && games.length === 0 && (
-              <p className="text-[#a3a3a3] text-sm">No games match these filters.</p>
+              <p className="text-gray-600 dark:text-[#a3a3a3] text-sm">No games match these filters.</p>
             )}
 
             {games.length > 0 && (

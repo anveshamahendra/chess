@@ -129,8 +129,8 @@ export default function WatchPage() {
     <div className="min-h-screen bg-page">
       <NavBar />
       <div className="max-w-3xl mx-auto px-4 py-8">
-        <h1 className="text-3xl font-bold text-white mb-1">Watch</h1>
-        <p className="text-[#a3a3a3] mb-8">Follow live games or catch up on finished ones.</p>
+        <h1 className="text-3xl font-bold lowercase text-[#0a0a0a] dark:text-[#f5f5f5] mb-1">watch</h1>
+        <p className="text-gray-600 dark:text-[#a3a3a3] mb-8">Follow live games or catch up on finished ones.</p>
 
         {!user && (
           <div className="rounded-2xl bg-card p-8 text-center">
@@ -141,15 +141,15 @@ export default function WatchPage() {
           </div>
         )}
 
-        {user && loading && <p className="text-[#a3a3a3]">Loading games…</p>}
+        {user && loading && <p className="text-gray-600 dark:text-[#a3a3a3]">Loading games…</p>}
         {user && error && <p className="text-[#ef4444]">{error}</p>}
 
         {user && !loading && !error && (
           <>
             <section className="mb-8">
-              <h2 className="text-lg font-semibold text-white mb-3">Live now</h2>
+              <h2 className="text-lg font-semibold text-[#0a0a0a] dark:text-white mb-3">Live now</h2>
               {live.length === 0 ? (
-                <p className="text-[#a3a3a3] text-sm">No live games right now.</p>
+                <p className="text-gray-600 dark:text-[#a3a3a3] text-sm">No live games right now.</p>
               ) : (
                 <ul className="flex flex-col gap-3">
                   {live.map((g) => (
@@ -181,9 +181,9 @@ export default function WatchPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold text-white mb-3">Recent results</h2>
+              <h2 className="text-lg font-semibold text-[#0a0a0a] dark:text-white mb-3">Recent results</h2>
               {recent.length === 0 ? (
-                <p className="text-[#a3a3a3] text-sm">No finished games yet.</p>
+                <p className="text-gray-600 dark:text-[#a3a3a3] text-sm">No finished games yet.</p>
               ) : (
                 <ul className="flex flex-col gap-3">
                   {recent.map((g) => (

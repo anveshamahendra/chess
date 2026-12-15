@@ -100,11 +100,11 @@ export default function LeaderboardPage() {
           {rows.map((row, i) => (
             <div
               key={row.id}
-              className="flex items-center justify-between px-6 py-4 border-b border-white/5 last:border-0"
+              className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-white/5 last:border-0"
             >
-              <div className="flex items-center gap-4 min-w-0">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <span
-                  className="w-6 text-sm font-bold"
+                  className="w-6 text-sm font-bold shrink-0"
                   style={{ color: MEDAL[i] ?? "#a3a3a3" }}
                 >
                   {i + 1}
@@ -118,11 +118,11 @@ export default function LeaderboardPage() {
                   </span>
                 </Link>
               </div>
-              <div className="flex items-center gap-6 text-sm">
+              <div className="flex items-center gap-3 sm:gap-6 text-xs sm:text-sm shrink-0">
                 <span className="text-[#a3a3a3]">
                   {row.wins}W {row.losses}L {row.draws}D
                 </span>
-                <span className="text-white font-bold w-12 text-right">{row.rating}</span>
+                <span className="text-white font-bold w-11 sm:w-12 text-right">{row.rating}</span>
               </div>
             </div>
           ))}
