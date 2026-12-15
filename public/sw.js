@@ -1,12 +1,12 @@
 /* Minimal app shell worker.
  *
- * Deliberately conservative: it only ever answers GET, caches static assets
- * cache-first (they're content-hashed), and does network-first for page
- * navigations with a cached fallback. API calls, auth, and realtime traffic
- * are never cached — a stale move/lobby response would be worse than an error.
+ * Deliberately conservative: it only ever answers GET, caches immutable
+ * content-hashed static assets cache-first, and does network-first for page
+ * navigations, icons, and manifest so updates (like new icons/CSS) show up
+ * right away instead of sticking on an old cache.
  */
-const STATIC_CACHE = "chess-static-v1";
-const PAGE_CACHE = "chess-pages-v1";
+const STATIC_CACHE = "chess-static-v2";
+const PAGE_CACHE = "chess-pages-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -26,12 +26,10 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function isStatic(url) {
+function isImmutableStatic(url) {
   return (
     url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/stockfish/") ||
-    url.pathname.startsWith("/icons/") ||
-    url.pathname === "/manifest.json"
+    url.pathname.startsWith("/stockfish/")
   );
 }
 
@@ -73,12 +71,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (isStatic(url)) {
+  if (isImmutableStatic(url)) {
     event.respondWith(cacheFirst(request));
     return;
   }
   if (request.mode === "navigate") {
     event.respondWith(networkFirstPage(request));
   }
-  // Everything else (API, RSC payloads, auth) goes straight to the network.
+  // Everything else (icons, manifest, API, RSC payloads, auth) uses the network.
 });

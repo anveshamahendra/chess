@@ -54,7 +54,10 @@ export function NavBar() {
   }, [menuOpen]);
 
   return (
-    <nav className="relative flex items-center justify-between px-4 md:px-8 py-5">
+    <nav
+      className="relative flex items-center justify-between px-4 md:px-8 pb-5 pt-5"
+      style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }}
+    >
       <BrandLogo />
 
       <div className="hidden md:flex items-center gap-0.5 bg-white/50 dark:bg-white/10 rounded-full px-1 py-1">

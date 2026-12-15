@@ -27,7 +27,7 @@ export function BrandLogo({
       <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#111318] shadow-md ring-1 ring-black/15 dark:ring-white/15 overflow-hidden transition-transform group-hover:scale-105">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/icons/icon-192.png"
+          src="/icons/icon-192.png?v=2"
           alt=""
           className="h-full w-full object-cover"
         />
