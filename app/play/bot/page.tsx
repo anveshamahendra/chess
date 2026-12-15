@@ -6,6 +6,7 @@ import { Chess, Square } from "chess.js";
 import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
 import { ChessBoard } from "@/components/board/ChessBoard";
+import { BoardToolbar } from "@/components/board/BoardToolbar";
 import { CapturedPieces } from "@/components/game/CapturedPieces";
 import { ClockDisplay } from "@/components/game/ClockDisplay";
 import { MoveList } from "@/components/game/MoveList";
@@ -14,6 +15,7 @@ import { Modal } from "@/components/ui/Modal";
 import { MoveRow } from "@/hooks/useGameRealtime";
 import { usePlyCursor } from "@/hooks/usePlyCursor";
 import { useCapturedPieces } from "@/hooks/useCapturedPieces";
+import { materialAdvantageFromFen } from "@/lib/chess/captured";
 import { playSound } from "@/lib/sounds";
 import { getBotMoveAsync, BotDifficulty } from "@/lib/chess/botEngine";
 import { getGameStatus } from "@/lib/chess/engine";
@@ -41,6 +43,7 @@ export default function PlayBotPage() {
   const [difficulty, setDifficulty] = useState<BotDifficulty>("medium");
   const [colorChoice, setColorChoice] = useState<ColorChoice>("white");
   const [playerColor, setPlayerColor] = useState<"white" | "black">("white");
+  const [boardFlipped, setBoardFlipped] = useState(false);
   const [selectedTC, setSelectedTC] = useState(TIME_CONTROLS[0]);
 
   // Game state
@@ -74,6 +77,10 @@ export default function PlayBotPage() {
   const clockHistoryRef = useRef<{ playerMs: number; botMs: number }[]>([]);
 
   const botTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Bumped whenever a pending bot move must be discarded (new game, game end,
+  // undo, unmount). The timer callback re-checks it after the engine's async
+  // work so a stale job can never apply a move to a reset/finished position.
+  const botJobRef = useRef(0);
   const history = usePlyCursor(moves.length);
 
   // Pieces each side has lost, derived from the move list — so undoing a move
@@ -81,6 +88,8 @@ export default function PlayBotPage() {
   const captured = useCapturedPieces(moves, history.cursor);
 
   const startNewGame = useCallback(() => {
+    if (botTimerRef.current) clearTimeout(botTimerRef.current);
+    botJobRef.current += 1;
     chess.reset();
     setFen("start");
     setMoves([]);
@@ -100,6 +109,7 @@ export default function PlayBotPage() {
       chosenColor = colorChoice;
     }
     setPlayerColor(chosenColor);
+    setBoardFlipped(false);
 
     const initialMs = selectedTC.minutes * 60 * 1000;
     setPlayerTimeMs(initialMs);
@@ -110,6 +120,9 @@ export default function PlayBotPage() {
 
   const endGame = useCallback(
     (info: { result: string; reason: string; winner: "player" | "bot" | "draw" }) => {
+      if (botTimerRef.current) clearTimeout(botTimerRef.current);
+      botJobRef.current += 1;
+      setIsBotThinking(false);
       setGameOver(info);
       setShowEndModal(true);
       playSound("gameEnd");
@@ -166,7 +179,7 @@ export default function PlayBotPage() {
   // Fires once per game (saveAttemptedRef) after the final render that sets
   // both gameOver and the last move, so `moves` is already complete here.
   useEffect(() => {
-    if (!gameOver || saveAttemptedRef.current || moves.length === 0) return;
+    if (!gameOver || saveAttemptedRef.current) return;
     saveAttemptedRef.current = true;
     const token = gameTokenRef.current;
     fetch("/api/games/bot", {
@@ -204,10 +217,12 @@ export default function PlayBotPage() {
     setIsBotThinking(true);
     // Add realistic reaction time delay (300ms - 800ms)
     const delay = Math.floor(Math.random() * 400) + 350;
+    const job = ++botJobRef.current;
 
     botTimerRef.current = setTimeout(async () => {
       try {
         const botMove = await getBotMoveAsync(chess.fen(), difficulty);
+        if (job !== botJobRef.current) return; // game reset/ended while thinking
         if (!botMove) {
           setIsBotThinking(false);
           return;
@@ -265,10 +280,20 @@ export default function PlayBotPage() {
       } catch (err) {
         console.error("Bot move calculation error:", err);
       } finally {
-        setIsBotThinking(false);
+        // Only the current job may clear the flag — a stale one finishing
+        // late must not hide that a newer bot move is still pending.
+        if (job === botJobRef.current) setIsBotThinking(false);
       }
     }, delay);
   }, [chess, difficulty, moves.length, playerColor, endGame, selectedTC, playerTimeMs, botTimeMs]);
+
+  // Cancel any pending bot job when the page unmounts mid-think.
+  useEffect(() => {
+    return () => {
+      botJobRef.current += 1;
+      if (botTimerRef.current) clearTimeout(botTimerRef.current);
+    };
+  }, []);
 
   // Trigger bot's first move if bot is White
   useEffect(() => {
@@ -355,6 +380,7 @@ export default function PlayBotPage() {
   const handleUndo = () => {
     if (gameOver || isBotThinking || moves.length === 0) return;
     if (botTimerRef.current) clearTimeout(botTimerRef.current);
+    botJobRef.current += 1;
 
     // If it's player's turn, undo bot's move and player's previous move (2 plies)
     // If it's bot's turn, undo player's move (1 ply)
@@ -400,6 +426,12 @@ export default function PlayBotPage() {
     }
     return null;
   }, [viewedMove]);
+  const material = useMemo(() => materialAdvantageFromFen(viewFen), [viewFen]);
+  const boardOrientation = boardFlipped
+    ? playerColor === "white"
+      ? "black"
+      : "white"
+    : playerColor;
 
   return (
     <div className="min-h-screen bg-page">
@@ -509,62 +541,116 @@ export default function PlayBotPage() {
         <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-8 max-w-6xl mx-auto">
           {/* Chess Board Area */}
           <div className="flex flex-col items-center w-full lg:w-auto">
-            {/* Bot Profile Header */}
-            <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-2.5 mb-3">
-              <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-xl bg-[#f5a524]/20 flex items-center justify-center text-[#f5a524]">
-                  <Bot className="h-5 w-5" />
+            {/* Top Player Bar */}
+            {boardFlipped ? (
+              <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-2.5 mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-white">You</span>
+                  <span className="text-xs text-[#a3a3a3]">({playerColor})</span>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">Bot ({activeBotMeta.name})</span>
-                    <span className={cn("text-xs font-mono font-bold", activeBotMeta.color)}>
-                      {activeBotMeta.elo}
+                <div className="flex items-center gap-3">
+                  <CapturedPieces pieces={captured[playerSide]} advantage={material[playerSide]} />
+                  {isPlayerTurn && !gameOver && (
+                    <span className="text-xs bg-[#22c55e]/20 text-[#22c55e] px-2.5 py-0.5 rounded-full font-medium">
+                      Your turn
                     </span>
-                  </div>
-                  <p className="text-xs text-[#a3a3a3]">
-                    {playerColor === "white" ? "Black" : "White"}
-                  </p>
+                  )}
                 </div>
               </div>
-
-              <div className="flex items-center gap-3">
-                <CapturedPieces pieces={captured[botSide]} />
-                {isBotThinking && (
-                  <div className="flex items-center gap-2 bg-[#1a1a1a] px-3 py-1 rounded-full text-xs text-[#f5a524] animate-pulse">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Thinking…</span>
+            ) : (
+              <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-2.5 mb-3">
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 rounded-xl bg-[#f5a524]/20 flex items-center justify-center text-[#f5a524]">
+                    <Bot className="h-5 w-5" />
                   </div>
-                )}
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-white">Bot ({activeBotMeta.name})</span>
+                      <span className={cn("text-xs font-mono font-bold", activeBotMeta.color)}>
+                        {activeBotMeta.elo}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#a3a3a3]">
+                      {playerColor === "white" ? "Black" : "White"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <CapturedPieces pieces={captured[botSide]} advantage={material[botSide]} />
+                  {isBotThinking && (
+                    <div className="flex items-center gap-2 bg-[#1a1a1a] px-3 py-1 rounded-full text-xs text-[#f5a524] animate-pulse">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Thinking…</span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Board */}
             <ChessBoard
               fen={viewFen === "start" ? "start" : viewFen}
               onMove={handlePlayerMove}
-              orientation={playerColor}
+              orientation={boardOrientation}
               interactive={
                 inGame && history.atLatest && isPlayerTurn && !gameOver && !isBotThinking
               }
               lastMove={lastMove}
             />
 
-            {/* Player Info Footer */}
-            <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-2.5 mt-3">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-white">You</span>
-                <span className="text-xs text-[#a3a3a3]">({playerColor})</span>
+            {/* Bottom Player Bar */}
+            {boardFlipped ? (
+              <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-2.5 mt-3">
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 rounded-xl bg-[#f5a524]/20 flex items-center justify-center text-[#f5a524]">
+                    <Bot className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-white">Bot ({activeBotMeta.name})</span>
+                      <span className={cn("text-xs font-mono font-bold", activeBotMeta.color)}>
+                        {activeBotMeta.elo}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#a3a3a3]">
+                      {playerColor === "white" ? "Black" : "White"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <CapturedPieces pieces={captured[botSide]} advantage={material[botSide]} />
+                  {isBotThinking && (
+                    <div className="flex items-center gap-2 bg-[#1a1a1a] px-3 py-1 rounded-full text-xs text-[#f5a524] animate-pulse">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Thinking…</span>
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-3">
-                <CapturedPieces pieces={captured[playerSide]} />
-                {isPlayerTurn && !gameOver && (
-                  <span className="text-xs bg-[#22c55e]/20 text-[#22c55e] px-2.5 py-0.5 rounded-full font-medium">
-                    Your turn
-                  </span>
-                )}
+            ) : (
+              <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-2.5 mt-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-white">You</span>
+                  <span className="text-xs text-[#a3a3a3]">({playerColor})</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <CapturedPieces pieces={captured[playerSide]} advantage={material[playerSide]} />
+                  {isPlayerTurn && !gameOver && (
+                    <span className="text-xs bg-[#22c55e]/20 text-[#22c55e] px-2.5 py-0.5 rounded-full font-medium">
+                      Your turn
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+
+            <BoardToolbar
+              flipped={boardFlipped}
+              onFlip={() => setBoardFlipped((f) => !f)}
+              className="mt-2"
+            />
           </div>
 
           {/* Sidebar Controls */}

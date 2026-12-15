@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
 import { ChessBoard } from "@/components/board/ChessBoard";
+import { BoardToolbar } from "@/components/board/BoardToolbar";
 import { ClockDisplay } from "@/components/game/ClockDisplay";
 import { MoveList } from "@/components/game/MoveList";
 import { MoveHistoryNav } from "@/components/game/MoveHistoryNav";
@@ -18,6 +19,7 @@ import { RematchBanner } from "@/components/game/RematchBanner";
 import { useGameRealtime } from "@/hooks/useGameRealtime";
 import { usePlyCursor } from "@/hooks/usePlyCursor";
 import { useCapturedPieces } from "@/hooks/useCapturedPieces";
+import { materialAdvantageFromFen } from "@/lib/chess/captured";
 import { useAuth } from "@/hooks/useAuth";
 import { playSound } from "@/lib/sounds";
 import { createGame } from "@/lib/chess/engine";
@@ -47,6 +49,7 @@ export default function PlayRoomPage() {
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
+  const [boardFlipped, setBoardFlipped] = useState(false);
   const lastFlagAtRef = useRef(0);
   const flagInFlightRef = useRef(false);
   // Board position applied locally the instant a move is clicked; kept until
@@ -218,17 +221,21 @@ export default function PlayRoomPage() {
   async function handleJoin() {
     if (!gameId) return;
     setJoining(true);
-    const res = await fetch(`/api/games/${gameId}/join`, { method: "POST" });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/games/${gameId}/join`, { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setLookupError(body?.error ?? "Could not join game");
+        return;
+      }
+      // We're a participant now — refetch (RLS blocked the read until this
+      // point). Keep joining=true so the invite UI can't flash again.
+      await refetch();
+    } catch {
+      setLookupError("Network problem — check your connection and try again.");
+    } finally {
       setJoining(false);
-      const body = await res.json();
-      setLookupError(body.error ?? "Could not join game");
-      return;
     }
-    // We're a participant now — refetch (RLS blocked the read until this
-    // point). Keep joining=true so the invite UI can't flash again.
-    await refetch();
-    setJoining(false);
   }
 
   // Clipboard is unavailable on non-HTTPS origins and in many mobile
@@ -421,10 +428,24 @@ export default function PlayRoomPage() {
     history.cursor,
     history.atLatest ? optimistic?.san : undefined
   );
-  // The top clock names the opponent when we're a participant, White when
-  // we're just watching, so the side it belongs to follows the same rule.
-  const topSide = isWhite ? "b" : "w";
-  const bottomSide = isWhite ? "w" : "b";
+  const liveFen = optimistic ? optimistic.fen : (game?.fen_current ?? "start");
+  const viewFen = history.atLatest
+    ? liveFen === "start"
+      ? "start"
+      : liveFen
+    : viewedMove?.fen_after ?? "start";
+  const material = useMemo(() => materialAdvantageFromFen(viewFen), [viewFen]);
+  // Board orientation starts with your color at the bottom (White for spectators),
+  // and flipping swaps top/bottom clocks & player bars in lockstep.
+  const baseOrientation = isBlack ? "black" : "white";
+  const boardOrientation = boardFlipped
+    ? baseOrientation === "white"
+      ? "black"
+      : "white"
+    : baseOrientation;
+  const topIsWhite = boardOrientation === "black";
+  const topSide = topIsWhite ? "w" : "b";
+  const bottomSide = topIsWhite ? "b" : "w";
 
   if (lookupError) {
     return (
@@ -617,7 +638,6 @@ export default function PlayRoomPage() {
   // FEN (" w " / " b ") would report nobody's turn. Derive it with chess.js.
   // While an optimistic move is pending, derive from that position so the UI
   // (turn indicator, interactivity) flips immediately.
-  const liveFen = optimistic ? optimistic.fen : game.fen_current;
   const whiteToMove = createGame(liveFen).turn() === "w";
   const isMyTurn =
     (whiteToMove && isWhite) || (!whiteToMove && isBlack);
@@ -625,18 +645,16 @@ export default function PlayRoomPage() {
   // Clocks tick for spectators too: the stored remaining times plus the
   // side-to-move's turn gives the same running view the players have.
   const clockActive = game.status === "active" && !inCountdown;
-  // The top clock is the opponent's when playing and White's when watching.
-  const topIsWhite = !isWhite;
   const topRunning = clockActive && topIsWhite === whiteToMove;
   const bottomRunning = clockActive && !topRunning;
-
-  // Position being displayed: the live game (or pending optimistic move), or
-  // an earlier ply while the player is browsing history.
-  const viewFen = history.atLatest
-    ? liveFen === "start"
-      ? "start"
-      : liveFen
-    : viewedMove?.fen_after ?? "start";
+  // When the current turn began: stored remaining times are as of each
+  // side's own last move, so a running clock must subtract everything that
+  // elapsed since the turn started (crucial after a mid-turn reload).
+  const turnStartedAtMs = game.last_move_at
+    ? new Date(game.last_move_at).getTime()
+    : game.started_at
+      ? new Date(game.started_at).getTime()
+      : null;
 
   return (
     <div className="min-h-screen bg-page">
@@ -651,37 +669,44 @@ export default function PlayRoomPage() {
         </div>
       )}
       <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-8">
-        <div className="relative flex justify-center w-full lg:w-auto">
-          <ChessBoard
-            fen={viewFen}
-            onMove={handleMove}
-            orientation={isBlack ? "black" : "white"}
-            interactive={
-              history.atLatest &&
-              isParticipant &&
-              isMyTurn &&
-              game.status === "active" &&
-              !inCountdown &&
-              !optimistic
-            }
-            lastMove={lastMove}
+        <div className="flex flex-col items-center w-full lg:w-auto">
+          <div className="relative flex justify-center w-full lg:w-auto">
+            <ChessBoard
+              fen={viewFen}
+              onMove={handleMove}
+              orientation={boardOrientation}
+              interactive={
+                history.atLatest &&
+                isParticipant &&
+                isMyTurn &&
+                game.status === "active" &&
+                !inCountdown &&
+                !optimistic
+              }
+              lastMove={lastMove}
+            />
+            {inCountdown && (
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center rounded-2xl bg-black/60 backdrop-blur-[2px]">
+                <motion.span
+                  key={countdownSecs}
+                  initial={{ scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 300, damping: 18 }}
+                  className="text-7xl font-bold text-white"
+                >
+                  {countdownSecs}
+                </motion.span>
+                <span className="mt-2 text-xs uppercase tracking-[0.3em] text-[#a3a3a3]">
+                  get ready
+                </span>
+              </div>
+            )}
+          </div>
+          <BoardToolbar
+            flipped={boardFlipped}
+            onFlip={() => setBoardFlipped((f) => !f)}
+            className="mt-2"
           />
-          {inCountdown && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center rounded-2xl bg-black/60 backdrop-blur-[2px]">
-              <motion.span
-                key={countdownSecs}
-                initial={{ scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ type: "spring", stiffness: 300, damping: 18 }}
-                className="text-7xl font-bold text-white"
-              >
-                {countdownSecs}
-              </motion.span>
-              <span className="mt-2 text-xs uppercase tracking-[0.3em] text-[#a3a3a3]">
-                get ready
-              </span>
-            </div>
-          )}
         </div>
 
         <div className="w-full max-w-sm flex flex-col gap-3">
@@ -704,17 +729,23 @@ export default function PlayRoomPage() {
           <ClockDisplay
             label={
               playerNames
-                ? isWhite
-                  ? playerNames.black
-                  : playerNames.white
+                ? topIsWhite
+                  ? playerNames.white
+                  : playerNames.black
                 : isParticipant
-                  ? "Opponent"
-                  : "White"
+                  ? topIsWhite === isWhite
+                    ? "You"
+                    : "Opponent"
+                  : topIsWhite
+                    ? "White"
+                    : "Black"
             }
-            remainingMs={isWhite ? game.black_time_remaining_ms : game.white_time_remaining_ms}
+            remainingMs={topIsWhite ? game.white_time_remaining_ms : game.black_time_remaining_ms}
             isRunning={topRunning}
             active={topRunning}
+            turnStartedAtMs={turnStartedAtMs}
             captured={captured[topSide]}
+            advantage={material[topSide]}
           />
           <MoveList moves={moves} cursor={history.cursor} onSelect={history.goTo} />
           {moves.length > 0 && (
@@ -728,17 +759,23 @@ export default function PlayRoomPage() {
           <ClockDisplay
             label={
               playerNames
-                ? isWhite
-                  ? playerNames.white
-                  : playerNames.black
+                ? topIsWhite
+                  ? playerNames.black
+                  : playerNames.white
                 : isParticipant
-                  ? "You"
-                  : "Black"
+                  ? topIsWhite === isWhite
+                    ? "Opponent"
+                    : "You"
+                  : topIsWhite
+                    ? "Black"
+                    : "White"
             }
-            remainingMs={isWhite ? game.white_time_remaining_ms : game.black_time_remaining_ms}
+            remainingMs={topIsWhite ? game.black_time_remaining_ms : game.white_time_remaining_ms}
             isRunning={bottomRunning}
             active={bottomRunning}
+            turnStartedAtMs={turnStartedAtMs}
             captured={captured[bottomSide]}
+            advantage={material[bottomSide]}
           />
 
           {isParticipant && game.draw_offered_by && game.status === "active" && (

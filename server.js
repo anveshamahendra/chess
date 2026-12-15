@@ -133,11 +133,8 @@ server.on("connection", (socket) => {
 });
 
 server.on("clientError", (err, socket) => {
-  if (socket.writable) {
-    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-  } else {
-    socket.destroy();
-  }
+  if (err.code === "ECONNRESET" || !socket.writable) return;
+  socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
 });
 
 // Next only needs the upgrade channel for dev HMR. No listener in production

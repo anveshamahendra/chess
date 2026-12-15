@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { NavBar } from "@/components/nav/NavBar";
@@ -71,10 +71,15 @@ export default function GamesPage() {
   const [error, setError] = useState<string | null>(null);
   const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  // Discards responses from a load that a filter change (or newer load)
+  // superseded — otherwise a slow old query landing last overwrites the list
+  // with rows that don't match the active filters.
+  const loadSeq = useRef(0);
 
   const load = useCallback(
     async (offset: number) => {
       if (!user) return;
+      const seq = ++loadSeq.current;
       const uid = user.id;
       let query = supabase
         .from("games")
@@ -106,6 +111,7 @@ export default function GamesPage() {
       const { data, error: qError, count } = await query
         .order("ended_at", { ascending: false, nullsFirst: false })
         .range(offset, offset + PAGE_SIZE - 1);
+      if (seq !== loadSeq.current) return; // superseded by a newer load
 
       if (qError) {
         console.error("games archive failed", qError);
@@ -131,6 +137,7 @@ export default function GamesPage() {
             rows.map((g) => g.id)
           );
         if (history) {
+          if (seq !== loadSeq.current) return; // superseded mid-flight
           setDeltas((prev) => {
             const next = new Map(prev);
             for (const row of history) {

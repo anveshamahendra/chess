@@ -2,40 +2,42 @@
 
 import { cn } from "@/lib/utils";
 import { CapturedPiece } from "@/lib/chess/captured";
-import { PIECE_UNICODE } from "@/components/board/ChessBoard";
+import { ChessPieceSvg } from "@/components/board/ChessPieceSvg";
 
 /**
- * Compact row of the pieces one player has lost, for sitting beside or just
- * below their name. Keeps each piece's original color, with a halo of the
- * opposite one so the icon still reads on both dark cards and the white
- * background an active clock uses.
+ * Compact row of captured pieces plus optional material advantage (+3),
+ * rendered with crisp SVG icons for consistent clarity on dark/light cards.
  */
 export function CapturedPieces({
   pieces,
+  advantage = 0,
   className,
 }: {
   pieces: readonly CapturedPiece[];
+  advantage?: number;
   className?: string;
 }) {
-  if (pieces.length === 0) return null;
+  if (pieces.length === 0 && advantage <= 0) return null;
 
   return (
     <div
-      className={cn("flex flex-wrap items-center gap-x-0.5 select-none", className)}
+      className={cn("flex flex-wrap items-center gap-0.5 select-none", className)}
       aria-label="Captured pieces"
     >
       {pieces.map((piece, index) => (
         <span
           key={`${piece.color}${piece.type}-${index}`}
           aria-hidden
-          className={cn(
-            "text-base leading-none",
-            piece.color === "w" ? "captured-piece-white" : "captured-piece-black"
-          )}
+          className="inline-flex h-4 w-4 items-center justify-center -ml-0.5 first:ml-0"
         >
-          {PIECE_UNICODE[`${piece.color}${piece.type}`]}
+          <ChessPieceSvg color={piece.color} type={piece.type} className="h-4 w-4" />
         </span>
       ))}
+      {advantage > 0 && (
+        <span className="ml-1 text-[11px] font-semibold font-mono text-[#a3a3a3] bg-black/20 dark:bg-white/10 px-1.5 py-0.5 rounded-md leading-none">
+          +{advantage}
+        </span>
+      )}
     </div>
   );
 }

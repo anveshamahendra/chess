@@ -82,7 +82,17 @@ export async function POST(req: NextRequest) {
   if (typeof resultReason !== "string" || resultReason.length > 64) {
     return NextResponse.json({ error: "Invalid result reason" }, { status: 400 });
   }
-  if (moves.length === 0 || moves.length > MAX_MOVES) {
+  // A game finished before any move (resign/flag on move one) is legitimate,
+  // but with no moves to verify, the only provable outcome is the player's
+  // own loss by resignation or time out — never a win or a draw.
+  if (moves.length === 0) {
+    const playerLost = playerColor === "white" ? result === "0-1" : result === "1-0";
+    const allowedReason = /^(resignation|time out)$/i.test(resultReason);
+    if (!playerLost || !allowedReason) {
+      return NextResponse.json({ error: "Invalid result" }, { status: 400 });
+    }
+  }
+  if (moves.length > MAX_MOVES) {
     return NextResponse.json({ error: "Invalid moves" }, { status: 400 });
   }
 

@@ -24,6 +24,23 @@ export default function NewGamePage() {
   // Drives the polling loop; flipped off on cancel, on match, and on unmount
   // so a stray in-flight poll can't navigate after the user left the page.
   const queueActiveRef = useRef(false);
+  const queueStartedAtRef = useRef(0);
+  // The in-flight poll cycle, so cancel/unmount can wait it out before
+  // deleting the queue row (a DELETE that lands first would just be
+  // re-created by the still-running POST).
+  const pollPromiseRef = useRef<Promise<void> | null>(null);
+  // Stop searching after this long — nobody is online for this time control.
+  const QUEUE_TIMEOUT_MS = 90_000;
+
+  // Pre-select a time control when linked from home page quick-play buttons.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const m = Number(params.get("m"));
+    const inc = Number(params.get("inc") ?? "0");
+    if (!Number.isFinite(m)) return;
+    const match = TIME_CONTROLS.find((tc) => tc.minutes === m && tc.increment === inc);
+    if (match) setSelectedTC(match);
+  }, []);
 
   // Google users who haven't picked a username yet belong in onboarding.
   useEffect(() => {
@@ -61,63 +78,92 @@ export default function NewGamePage() {
   // Each poll both heartbeats our queue row and asks for a match; the server
   // answers {roomCode} the instant someone is paired. Backs off to 10s on a
   // rate-limit response instead of hammering the endpoint.
-  async function pollMatchmaking() {
-    if (!queueActiveRef.current) return;
-    let delayMs = 3000;
-    try {
-      const res = await fetch("/api/matchmaking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          timeControlMinutes: selectedTC.minutes,
-          timeControlIncrement: selectedTC.increment,
-          isRated,
-        }),
-      });
+  function pollMatchmaking(): Promise<void> {
+    const run = async () => {
       if (!queueActiveRef.current) return;
-      if (res.ok) {
-        const body = await res.json();
+      let delayMs = 3000;
+      try {
+        const res = await fetch("/api/matchmaking", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            timeControlMinutes: selectedTC.minutes,
+            timeControlIncrement: selectedTC.increment,
+            isRated,
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        // A match can land in the same instant the user cancels. Honour it
+        // anyway: the game exists with both players seated, and walking away
+        // would strand the opponent in an active game until their clock flags.
         if (body?.roomCode) {
           queueActiveRef.current = false;
+          setQueueing(false);
           router.push(`/play/${body.roomCode}`);
           return;
         }
-      } else if (res.status !== 429) {
-        const body = await res.json().catch(() => null);
+        if (!queueActiveRef.current) return;
+        if (!res.ok && res.status !== 429) {
+          queueActiveRef.current = false;
+          setQueueing(false);
+          setError(body?.error ?? "Could not start matchmaking.");
+          return;
+        }
+        if (res.status === 429) delayMs = 10_000;
+      } catch {
+        // Transient network problem — keep polling while the user still wants in.
+      }
+      if (!queueActiveRef.current) return;
+      if (Date.now() - queueStartedAtRef.current > QUEUE_TIMEOUT_MS) {
         queueActiveRef.current = false;
         setQueueing(false);
-        setError(body?.error ?? "Could not start matchmaking.");
+        setError("No opponent found right now — use Create game to invite a friend.");
         return;
-      } else {
-        delayMs = 10_000;
       }
-    } catch {
-      // Transient network problem — keep polling while the user still wants in.
-    }
-    if (queueActiveRef.current) {
       setTimeout(() => void pollMatchmaking(), delayMs);
-    }
+    };
+    const p = run();
+    pollPromiseRef.current = p;
+    return p;
   }
 
   function handleQuickMatch() {
     setError(null);
     queueActiveRef.current = true;
+    queueStartedAtRef.current = Date.now();
     setQueueing(true);
     void pollMatchmaking();
   }
 
-  function cancelQueue() {
+  async function cancelQueue() {
     queueActiveRef.current = false;
     setQueueing(false);
-    fetch("/api/matchmaking", { method: "DELETE" }).catch(() => {});
+    try {
+      await pollPromiseRef.current; // let the in-flight poll finish first
+    } catch {
+      // ignore — the DELETE below still runs
+    }
+    try {
+      const res = await fetch("/api/matchmaking", { method: "DELETE" });
+      const body = await res.json().catch(() => null);
+      // The match landed mid-cancel and moves already exist — play it out
+      // rather than ghosting the opponent.
+      if (body?.roomCode) router.push(`/play/${body.roomCode}`);
+    } catch {
+      // ignore
+    }
   }
 
-  // Navigating away (including a successful match) must drop the queue row.
+  // Navigating away (including a successful match) must drop the queue row —
+  // after the in-flight poll settles, same as cancelQueue.
   useEffect(() => {
     return () => {
       if (queueActiveRef.current) {
         queueActiveRef.current = false;
-        fetch("/api/matchmaking", { method: "DELETE" }).catch(() => {});
+        const p = pollPromiseRef.current;
+        const go = () => fetch("/api/matchmaking", { method: "DELETE" }).catch(() => {});
+        if (p) void p.then(go, go);
+        else go();
       }
     };
   }, []);
@@ -135,6 +181,7 @@ export default function NewGamePage() {
             {TIME_CONTROLS.map((tc) => (
               <button
                 key={tc.label}
+                aria-pressed={selectedTC.label === tc.label}
                 onClick={() => setSelectedTC(tc)}
                 className={cn(
                   "rounded-2xl py-3 text-sm font-medium transition-colors",

@@ -59,6 +59,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
+  // Every action (including accept/decline/cancel) requires being one of the
+  // two people on the request — otherwise any user with the row's UUID could
+  // force a friendship between two other accounts.
+  if (!iAmInPair) return fail("Not your request.", 403);
+
   if (typedAction === "accept") {
     if (!iAmReceiver) return fail("Only the recipient can accept.", 403);
     if (request.status !== "pending") return fail("This request is no longer pending.", 400);

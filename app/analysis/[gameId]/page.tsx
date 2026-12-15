@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { NavBar } from "@/components/nav/NavBar";
 import { PillButton } from "@/components/ui/PillButton";
 import { ChessBoard } from "@/components/board/ChessBoard";
+import { BoardToolbar } from "@/components/board/BoardToolbar";
 import { EvalBar } from "@/components/board/EvalBar";
 import { CapturedPieces } from "@/components/game/CapturedPieces";
 import { useAuth } from "@/hooks/useAuth";
 import { useCapturedPieces } from "@/hooks/useCapturedPieces";
+import { materialAdvantageFromFen } from "@/lib/chess/captured";
 import { createClient } from "@/lib/supabase/client";
 import { analyzeGame, MoveAnalysis, CLASSIFICATION_COLOR } from "@/lib/chess/analyzeGame";
 import { EvalGraph } from "@/components/analysis/EvalGraph";
@@ -58,6 +60,7 @@ export default function AnalysisPage() {
   // Higher depth = sharper but much slower in WASM; the pick only applies to
   // the next run, and saved runs restore regardless of their original depth.
   const [depth, setDepth] = useState(14);
+  const [boardFlipped, setBoardFlipped] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const analyzingRef = useRef(false);
 
@@ -225,6 +228,7 @@ export default function AnalysisPage() {
   const currentFen = cursor === 0 ? "start" : moves[cursor - 1]?.fen_after ?? "start";
   const currentAnalysis = cursor > 0 ? analysis?.[cursor - 1] : null;
   const captured = useCapturedPieces(moves, cursor);
+  const material = useMemo(() => materialAdvantageFromFen(currentFen), [currentFen]);
 
   if (!gameLoaded || authLoading) {
     return (
@@ -307,24 +311,50 @@ export default function AnalysisPage() {
         </div>
 
         <div className="flex flex-col lg:flex-row items-start justify-center gap-6">
-          <div className="flex w-full lg:w-auto items-stretch gap-3">
-            {analysis && (
-              <EvalBar evalCp={currentAnalysis?.evalCp ?? 0} mateIn={currentAnalysis?.mateIn ?? null} />
-            )}
-            <ChessBoard fen={currentFen} onMove={() => {}} interactive={false} />
+          <div className="flex flex-col items-center w-full lg:w-auto">
+            <div className="flex w-full lg:w-auto items-stretch gap-3">
+              {analysis && (
+                <EvalBar
+                  evalCp={currentAnalysis?.evalCp ?? 0}
+                  mateIn={currentAnalysis?.mateIn ?? null}
+                  flipped={boardFlipped}
+                />
+              )}
+              <ChessBoard
+                fen={currentFen}
+                onMove={() => {}}
+                orientation={boardFlipped ? "black" : "white"}
+                interactive={false}
+              />
+            </div>
+            <BoardToolbar
+              flipped={boardFlipped}
+              onFlip={() => setBoardFlipped((f) => !f)}
+              className="mt-2"
+            />
           </div>
 
           <div className="w-full max-w-sm flex flex-col gap-3">
-            {/* Players, in the order they sit on the board (Black on top) */}
+            {/* Players, in the order they sit on the board */}
             <div className="rounded-2xl bg-card overflow-hidden">
               <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <span className="text-sm font-medium text-white truncate">{names.black}</span>
-                <CapturedPieces pieces={captured.b} />
+                <span className="text-sm font-medium text-white truncate">
+                  {boardFlipped ? names.white : names.black}
+                </span>
+                <CapturedPieces
+                  pieces={boardFlipped ? captured.w : captured.b}
+                  advantage={boardFlipped ? material.w : material.b}
+                />
               </div>
               <div className="h-px bg-white/5" />
               <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <span className="text-sm font-medium text-white truncate">{names.white}</span>
-                <CapturedPieces pieces={captured.w} />
+                <span className="text-sm font-medium text-white truncate">
+                  {boardFlipped ? names.black : names.white}
+                </span>
+                <CapturedPieces
+                  pieces={boardFlipped ? captured.b : captured.w}
+                  advantage={boardFlipped ? material.b : material.w}
+                />
               </div>
             </div>
 

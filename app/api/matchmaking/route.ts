@@ -227,6 +227,42 @@ export async function DELETE() {
 
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ error: "Matchmaking unavailable." }, { status: 500 });
+
+  // If a match already claimed this player, a game exists with them seated —
+  // a plain delete would strand the opponent in an active game until their
+  // clock flags. Handle it: nobody has moved yet → abort the game cleanly;
+  // moves already exist → hand the caller the room code so they play it out.
+  const { data: myRow, error: rowError } = await admin
+    .from("matchmaking_queue")
+    .select("claimed_game_id")
+    .eq("player_id", user.id)
+    .maybeSingle();
+  if (rowError) {
+    return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
+  }
+  if (myRow?.claimed_game_id) {
+    const gameId = myRow.claimed_game_id;
+    await admin.from("matchmaking_queue").delete().eq("player_id", user.id);
+
+    const { count } = await admin
+      .from("moves")
+      .select("id", { count: "exact", head: true })
+      .eq("game_id", gameId);
+    if ((count ?? 0) === 0) {
+      await admin.from("games").delete().eq("id", gameId).eq("status", "active");
+      return NextResponse.json({ ok: true });
+    }
+    const { data: claimedGame } = await admin
+      .from("games")
+      .select("room_code, status")
+      .eq("id", gameId)
+      .maybeSingle();
+    if (claimedGame && claimedGame.status === "active") {
+      return NextResponse.json({ roomCode: claimedGame.room_code });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
   const { error } = await admin.from("matchmaking_queue").delete().eq("player_id", user.id);
   if (error) {
     console.error("matchmaking leave failed", error);

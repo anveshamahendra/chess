@@ -2,7 +2,15 @@
 
 import { motion } from "framer-motion";
 
-export function EvalBar({ evalCp, mateIn }: { evalCp: number | null; mateIn: number | null }) {
+export function EvalBar({
+  evalCp,
+  mateIn,
+  flipped = false,
+}: {
+  evalCp: number | null;
+  mateIn: number | null;
+  flipped?: boolean;
+}) {
   const clamped = mateIn !== null ? (mateIn > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, evalCp ?? 0));
   const whitePercent = 50 + (clamped / 1000) * 50;
 
@@ -11,7 +19,7 @@ export function EvalBar({ evalCp, mateIn }: { evalCp: number | null; mateIn: num
       <motion.div
         animate={{ height: `${whitePercent}%` }}
         transition={{ type: "spring", stiffness: 200, damping: 25 }}
-        className="absolute bottom-0 left-0 right-0 bg-white"
+        className={`absolute left-0 right-0 bg-white ${flipped ? "top-0" : "bottom-0"}`}
       />
       <div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold rotate-90">
         {mateIn ? (

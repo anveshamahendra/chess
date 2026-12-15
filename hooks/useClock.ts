@@ -2,16 +2,27 @@
 
 import { useEffect, useState, useRef } from "react";
 
-export function useClock(serverRemainingMs: number, isRunning: boolean) {
+// `serverRemainingMs` is the stored clock as of that side's *last move*, but
+// the side to move has already been burning time since `turnStartedAtMs`
+// (last_move_at / started_at). Without feeding that in, a page reload
+// mid-turn would show the pre-turn value ticking from now — the display runs
+// ahead of the server by the whole turn's elapsed time.
+export function useClock(
+  serverRemainingMs: number,
+  isRunning: boolean,
+  turnStartedAtMs?: number | null
+) {
   const [displayMs, setDisplayMs] = useState(serverRemainingMs);
   const lastServerValue = useRef(serverRemainingMs);
   const lastTick = useRef(Date.now());
 
   useEffect(() => {
-    lastServerValue.current = serverRemainingMs;
-    setDisplayMs(serverRemainingMs);
+    const elapsed =
+      isRunning && turnStartedAtMs ? Math.max(0, Date.now() - turnStartedAtMs) : 0;
+    lastServerValue.current = Math.max(0, serverRemainingMs - elapsed);
+    setDisplayMs(lastServerValue.current);
     lastTick.current = Date.now();
-  }, [serverRemainingMs]);
+  }, [serverRemainingMs, isRunning, turnStartedAtMs]);
 
   // The countdown only ticks while it's your turn. When the turn changes the
   // server value for *this* clock usually hasn't changed (only the mover's

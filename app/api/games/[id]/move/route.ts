@@ -95,11 +95,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   // Replay the recorded move history so draw rules that depend on earlier
   // positions (threefold repetition) actually work — a Chess instance rebuilt
-  // from the latest FEN alone can never see prior repeats. Falls back to the
-  // stored FEN if the history and the FEN have diverged.
+  // from the latest FEN alone can never see prior repeats. Replay via SAN:
+  // from/to squares alone can't express promotions (e8→e8 is invalid), which
+  // would silently kill the replay, the PGN, and repetition detection.
+  // Falls back to the stored FEN if the history and the FEN have diverged.
   const { data: historyRows, error: historyError } = await db
     .from("moves")
-    .select("from_square, to_square")
+    .select("san")
     .eq("game_id", params.id)
     .order("move_number", { ascending: true });
 
@@ -108,7 +110,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     try {
       const replayed = new Chess();
       for (const row of historyRows) {
-        replayed.move({ from: row.from_square, to: row.to_square });
+        replayed.move(row.san);
       }
       const expectedFen =
         game.fen_current === "start" ? new Chess().fen() : game.fen_current;

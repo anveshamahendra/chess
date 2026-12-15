@@ -11,14 +11,18 @@ export function ClockDisplay({
   label,
   active,
   captured,
+  advantage,
+  turnStartedAtMs,
 }: {
   remainingMs: number;
   isRunning: boolean;
   label: string;
   active: boolean;
   captured?: readonly CapturedPiece[];
+  advantage?: number;
+  turnStartedAtMs?: number | null;
 }) {
-  const { formatted, isLow } = useClock(remainingMs, isRunning);
+  const { formatted, isLow } = useClock(remainingMs, isRunning, turnStartedAtMs);
 
   return (
     <div
@@ -29,7 +33,7 @@ export function ClockDisplay({
     >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-sm font-medium truncate">{label}</span>
-        <CapturedPieces pieces={captured ?? []} />
+        <CapturedPieces pieces={captured ?? []} advantage={advantage} />
       </div>
       <span className={cn("text-xl font-bold tabular-nums", isLow && active && "text-[#ef4444]")}>
         {formatted}

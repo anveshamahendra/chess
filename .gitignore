@@ -6,3 +6,4 @@ node_modules/
 *.err
 .vercel
 supabase/.temp/
+.env*

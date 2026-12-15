@@ -131,6 +131,18 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return NextResponse.json({ error: "Waiting for your opponent to accept." }, { status: 400 });
     }
 
+    // The follow-up game was created when the offer went out — its clock
+    // would otherwise start counting from that moment (last_move_at is null,
+    // so timeouts measure from started_at). Reset it here, at accept time.
+    const { error: clockError } = await db
+      .from("games")
+      .update({ started_at: new Date(Date.now() + 3000).toISOString() })
+      .eq("id", game.rematch_game_id)
+      .eq("status", "active");
+    if (clockError) {
+      return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
+    }
+
     // Guard on the exact offer we read so a withdraw/re-offer race can't be
     // accepted by mistake.
     const { data: updated, error } = await db
@@ -182,6 +194,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!updated) {
     return NextResponse.json({ error: "The rematch is no longer pending." }, { status: 409 });
   }
+
+  // The follow-up game created at offer time is now dead — remove it so it
+  // doesn't sit in "Live now" on /watch as an active game nobody will play.
+  await db.from("games").delete().eq("id", game.rematch_game_id).eq("status", "active");
 
   return NextResponse.json({ game: updated });
 }

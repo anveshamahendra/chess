@@ -5,6 +5,7 @@ import { Chess, Square } from "chess.js";
 import { motion, AnimatePresence } from "framer-motion";
 import { NavBar } from "@/components/nav/NavBar";
 import { ChessBoard } from "@/components/board/ChessBoard";
+import { BoardToolbar } from "@/components/board/BoardToolbar";
 import { PillButton } from "@/components/ui/PillButton";
 import {
   BUILTIN_PUZZLES,
@@ -95,6 +96,7 @@ export default function PuzzlesPage() {
   const [isShowingSolution, setIsShowingSolution] = useState(false);
   const [lastMoveSquares, setLastMoveSquares] = useState<{ from: Square; to: Square } | null>(null);
   const [ratingDiff, setRatingDiff] = useState<number | null>(null);
+  const [boardFlipped, setBoardFlipped] = useState(false);
 
   const computerTimerRef = useRef<NodeJS.Timeout | null>(null);
   // Wrong moves revert after a short delay; that timer must die with the
@@ -207,6 +209,7 @@ export default function PuzzlesPage() {
       setIsShowingSolution(false);
       setLastMoveSquares(null);
       setRatingDiff(null);
+      setBoardFlipped(false);
     },
     []
   );
@@ -220,6 +223,10 @@ export default function PuzzlesPage() {
   // Handle user making a move on the board
   const handleUserMove = (from: Square, to: Square, promotion?: string) => {
     if (status === "solved" || isShowingSolution) return;
+    // A wrong move is mid-revert (undo in 700ms) or the opponent's reply is
+    // still pending — a move landing in either window desyncs moveIndex from
+    // the board and can make the next scripted move illegal.
+    if (revertTimerRef.current || computerTimerRef.current) return;
 
     const expectedMoveUci = activePuzzle.moves[moveIndex];
     if (!expectedMoveUci) return;
@@ -270,26 +277,32 @@ export default function PuzzlesPage() {
 
           // Schedule computer response move
           computerTimerRef.current = setTimeout(() => {
+            computerTimerRef.current = null;
             const replyUci = activePuzzle.moves[nextIdx];
             if (!replyUci) return;
 
             const reply = uciToMove(replyUci);
-            const compMove = chessInstance.move({
-              from: reply.from,
-              to: reply.to,
-              promotion: reply.promotion ?? "q",
-            });
+            try {
+              const compMove = chessInstance.move({
+                from: reply.from,
+                to: reply.to,
+                promotion: reply.promotion ?? "q",
+              });
 
-            if (compMove) {
-              setFen(chessInstance.fen());
-              setLastMoveSquares({ from: reply.from, to: reply.to });
-              setMoveIndex(nextIdx + 1);
-              setFeedbackMsg("Your turn again!");
+              if (compMove) {
+                setFen(chessInstance.fen());
+                setLastMoveSquares({ from: reply.from, to: reply.to });
+                setMoveIndex(nextIdx + 1);
+                setFeedbackMsg("Your turn again!");
 
-              if (compMove.san.includes("#")) playSound("gameEnd");
-              else if (compMove.san.includes("+")) playSound("check");
-              else if (compMove.san.includes("x")) playSound("capture");
-              else playSound("move");
+                if (compMove.san.includes("#")) playSound("gameEnd");
+                else if (compMove.san.includes("+")) playSound("check");
+                else if (compMove.san.includes("x")) playSound("capture");
+                else playSound("move");
+              }
+            } catch {
+              // Position diverged somehow — reset so the puzzle stays solvable.
+              loadPuzzle(activePuzzle);
             }
           }, 450);
         } else {
@@ -552,9 +565,21 @@ export default function PuzzlesPage() {
             <ChessBoard
               fen={fen}
               onMove={handleUserMove}
-              orientation={activePuzzle.playerColor}
+              orientation={
+                boardFlipped
+                  ? activePuzzle.playerColor === "white"
+                    ? "black"
+                    : "white"
+                  : activePuzzle.playerColor
+              }
               interactive={status !== "solved" && !isShowingSolution}
               lastMove={lastMoveSquares}
+            />
+
+            <BoardToolbar
+              flipped={boardFlipped}
+              onFlip={() => setBoardFlipped((f) => !f)}
+              className="mt-2"
             />
 
             {/* Dynamic Status / Feedback Message */}

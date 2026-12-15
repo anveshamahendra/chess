@@ -47,8 +47,13 @@ export function useGameRealtime(gameId: string) {
   const [error, setError] = useState(false);
   const supabase = createClient();
   const retryRef = useRef(0);
+  // Monotonic sequence: a fetch started for a previous gameId that resolves
+  // late must not write its state (it would strand `loading` forever by
+  // resetting loadedGameId to the old id).
+  const fetchSeq = useRef(0);
 
   const fetchInitial = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     if (!gameId) {
       setGame(null);
       setMoves([]);
@@ -61,6 +66,7 @@ export function useGameRealtime(gameId: string) {
       .select("*")
       .eq("id", gameId)
       .maybeSingle();
+    if (seq !== fetchSeq.current) return; // superseded by a newer fetch
 
     if (gameErr) {
       // Transient/network failure — surface it as retryable instead of the
@@ -76,6 +82,7 @@ export function useGameRealtime(gameId: string) {
       .select("*")
       .eq("game_id", gameId)
       .order("move_number", { ascending: true });
+    if (seq !== fetchSeq.current) return; // superseded while loading moves
     setMoves((movesData as MoveRow[]) || []);
     setLoadedGameId(gameId);
   }, [gameId, supabase]);
