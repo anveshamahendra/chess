@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { Menu, X } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { PillLink } from "@/components/ui/PillButton";
 import { SoundToggle } from "@/components/ui/SoundToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -55,9 +56,7 @@ export function NavBar() {
 
   return (
     <nav className="relative flex items-center justify-between px-4 md:px-8 py-5">
-      <Link href="/" className="text-xl font-bold">
-        ♟ Chess
-      </Link>
+      <BrandLogo />
 
       <div className="hidden md:flex items-center gap-0.5 bg-white/50 dark:bg-white/10 rounded-full px-1 py-1">
         {links.map((link) => (

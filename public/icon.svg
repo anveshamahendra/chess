@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#171b22" />
+      <stop offset="100%" stop-color="#0b0d11" />
+    </linearGradient>
+    <linearGradient id="accent" x1="16" y1="12" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#d8e4ff" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <!-- Subtle 2x2 board motif -->
+  <rect x="6" y="6" width="26" height="26" rx="10" fill="#ffffff" fill-opacity="0.04" />
+  <rect x="32" y="32" width="26" height="26" rx="10" fill="#34c77b" fill-opacity="0.14" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1.5" />
+  <!-- Crisp geometric knight silhouette -->
+  <path
+    d="M35.5 14C34.2 12.2 31.8 11 29 11.4C29 11.4 30.2 13.4 29.4 15.1C27.2 15.8 25.1 17.5 23.6 19.6L18.2 26.8C17.4 27.9 17.7 29.5 18.8 30.3C19.8 31 21.2 30.9 22.1 30.1L25.8 26.9C27.1 25.8 29 25.3 30.8 25.4C29.4 29.1 25.3 32.1 22.5 36.2C20.5 39.1 19.7 42.3 19.6 46H44.4C44.8 32.4 41.2 21.8 35.5 14Z"
+    fill="url(#accent)"
+  />
+  <!-- Base plinth -->
+  <rect x="17" y="48.5" width="30" height="4.5" rx="2.25" fill="#34c77b" />
+  <!-- Eye detail -->
+  <circle cx="27.2" cy="20.4" r="1.5" fill="#111318" />
+</svg>
