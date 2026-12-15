@@ -90,11 +90,22 @@ export default function AnalysisPage() {
 
     (async () => {
       try {
-        const { data, error } = await supabase
+        const colsWithBot =
+          "id, white_player_id, black_player_id, result, result_reason, pgn, bot_difficulty, time_control_minutes, time_control_increment";
+        const colsBase =
+          "id, white_player_id, black_player_id, result, result_reason, pgn, time_control_minutes, time_control_increment";
+        let { data, error } = await supabase
           .from("games")
-          .select("id, white_player_id, black_player_id, result, result_reason, pgn, bot_difficulty, time_control_minutes, time_control_increment")
+          .select(colsWithBot)
           .eq("id", gameId)
           .maybeSingle();
+        if (error?.code === "42703") {
+          ({ data, error } = await supabase
+            .from("games")
+            .select(colsBase)
+            .eq("id", gameId)
+            .maybeSingle());
+        }
         if (error) throw error;
         if (active) setGame((data as GameRow) || null);
       } catch {

@@ -24,10 +24,11 @@ interface WatchGame {
   black: { username: string; display_name: string } | null;
 }
 
-const GAME_SELECT =
-  "id, room_code, status, result, time_control_minutes, time_control_increment, started_at, ended_at, bot_difficulty, " +
+const GAME_SELECT_BASE =
+  "id, room_code, status, result, time_control_minutes, time_control_increment, started_at, ended_at, " +
   "white:profiles!games_white_player_id_fkey(username, display_name), " +
   "black:profiles!games_black_player_id_fkey(username, display_name)";
+const GAME_SELECT = `${GAME_SELECT_BASE}, bot_difficulty`;
 
 function playerName(game: WatchGame, side: "white" | "black"): string {
   const profile = game[side];
@@ -56,20 +57,26 @@ export default function WatchPage() {
   const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
-    const [liveRes, recentRes] = await Promise.all([
-      supabase
-        .from("games")
-        .select(GAME_SELECT)
-        .eq("status", "active")
-        .order("started_at", { ascending: false })
-        .limit(20),
-      supabase
-        .from("games")
-        .select(GAME_SELECT)
-        .eq("status", "completed")
-        .order("ended_at", { ascending: false })
-        .limit(20),
-    ]);
+    const fetchPair = (cols: string) =>
+      Promise.all([
+        supabase
+          .from("games")
+          .select(cols)
+          .eq("status", "active")
+          .order("started_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("games")
+          .select(cols)
+          .eq("status", "completed")
+          .order("ended_at", { ascending: false })
+          .limit(20),
+      ]);
+
+    let [liveRes, recentRes] = await fetchPair(GAME_SELECT);
+    if ((liveRes.error ?? recentRes.error)?.code === "42703") {
+      [liveRes, recentRes] = await fetchPair(GAME_SELECT_BASE);
+    }
     if (!mountedRef.current) return;
     if (liveRes.error || recentRes.error) {
       console.error("watch load failed", liveRes.error ?? recentRes.error);

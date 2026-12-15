@@ -56,24 +56,34 @@ export default function DashboardPage() {
 
     (async () => {
       try {
-        const [historyRes, gamesRes, deltaRes] = await Promise.all([
+        const GAME_COLS_BASE =
+          "id, white_player_id, black_player_id, result, ended_at, time_control_minutes, time_control_increment, white:profiles!games_white_player_id_fkey(display_name, username), black:profiles!games_black_player_id_fkey(display_name, username)";
+        const fetchGames = (cols: string) =>
+          supabase
+            .from("games")
+            .select(cols)
+            .or(`white_player_id.eq.${account.id},black_player_id.eq.${account.id}`)
+            .eq("status", "completed")
+            .order("ended_at", { ascending: false })
+            .limit(10);
+
+        const [historyRes, initialGamesRes, deltaRes] = await Promise.all([
           supabase
             .from("rating_history")
             .select("rating_after, created_at")
             .eq("player_id", account.id)
             .order("created_at", { ascending: true }),
-          supabase
-            .from("games")
-            .select("id, white_player_id, black_player_id, result, ended_at, bot_difficulty, time_control_minutes, time_control_increment, white:profiles!games_white_player_id_fkey(display_name, username), black:profiles!games_black_player_id_fkey(display_name, username)")
-            .or(`white_player_id.eq.${account.id},black_player_id.eq.${account.id}`)
-            .eq("status", "completed")
-            .order("ended_at", { ascending: false })
-            .limit(10),
+          fetchGames(`${GAME_COLS_BASE}, bot_difficulty`),
           supabase
             .from("rating_history")
             .select("game_id, rating_before, rating_after")
             .eq("player_id", account.id),
         ]);
+
+        const gamesRes =
+          initialGamesRes.error?.code === "42703"
+            ? await fetchGames(GAME_COLS_BASE)
+            : initialGamesRes;
 
         if (cancelled) return;
         if (historyRes.error || gamesRes.error || deltaRes.error) {

@@ -38,6 +38,9 @@ export async function GET() {
     .eq("player_id", user.id)
     .maybeSingle();
   if (error) {
+    if (error.code === "PGRST205" || error.code === "42P01") {
+      return NextResponse.json({ stats: null, localOnly: true });
+    }
     console.error("load puzzle stats failed", error);
     return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
   }
@@ -97,6 +100,12 @@ export async function POST(req: NextRequest) {
     .select("rating, solved, failed, streak, best_streak")
     .single();
   if (error || !data) {
+    if (error?.code === "PGRST205" || error?.code === "42P01") {
+      return NextResponse.json({
+        stats: { rating, solved, failed, streak, bestStreak },
+        localOnly: true,
+      });
+    }
     console.error("save puzzle stats failed", error);
     return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
   }

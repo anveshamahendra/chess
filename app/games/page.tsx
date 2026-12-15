@@ -28,11 +28,12 @@ interface ArchiveGame {
   black: { username: string; display_name: string } | null;
 }
 
-const GAME_SELECT =
+const GAME_SELECT_BASE =
   "id, room_code, result, ended_at, is_rated, time_control_minutes, time_control_increment, " +
-  "bot_difficulty, white_player_id, " +
+  "white_player_id, " +
   "white:profiles!games_white_player_id_fkey(username, display_name), " +
   "black:profiles!games_black_player_id_fkey(username, display_name)";
+const GAME_SELECT = `${GAME_SELECT_BASE}, bot_difficulty`;
 
 const PAGE_SIZE = 25;
 
@@ -81,36 +82,49 @@ export default function GamesPage() {
       if (!user) return;
       const seq = ++loadSeq.current;
       const uid = user.id;
-      let query = supabase
-        .from("games")
-        .select(GAME_SELECT, { count: "exact" })
-        .eq("status", "completed")
-        // Always restrict to my games; the result filter below ANDs on top.
-        .or(`white_player_id.eq.${uid},black_player_id.eq.${uid}`);
+      const runQuery = (includeBotCol: boolean) => {
+        let query = supabase
+          .from("games")
+          .select(includeBotCol ? GAME_SELECT : GAME_SELECT_BASE, { count: "exact" })
+          .eq("status", "completed")
+          // Always restrict to my games; the result filter below ANDs on top.
+          .or(`white_player_id.eq.${uid},black_player_id.eq.${uid}`);
 
-      if (resultFilter === "win") {
-        query = query.or(
-          `and(white_player_id.eq.${uid},result.eq."1-0"),and(black_player_id.eq.${uid},result.eq."0-1")`
-        );
-      } else if (resultFilter === "loss") {
-        query = query.or(
-          `and(white_player_id.eq.${uid},result.eq."0-1"),and(black_player_id.eq.${uid},result.eq."1-0")`
-        );
-      } else if (resultFilter === "draw") {
-        query = query.or(`result.eq."1/2-1/2"`);
+        if (resultFilter === "win") {
+          query = query.or(
+            `and(white_player_id.eq.${uid},result.eq."1-0"),and(black_player_id.eq.${uid},result.eq."0-1")`
+          );
+        } else if (resultFilter === "loss") {
+          query = query.or(
+            `and(white_player_id.eq.${uid},result.eq."0-1"),and(black_player_id.eq.${uid},result.eq."1-0")`
+          );
+        } else if (resultFilter === "draw") {
+          query = query.or(`result.eq."1/2-1/2"`);
+        }
+
+        if (typeFilter === "rated") {
+          query = includeBotCol
+            ? query.eq("is_rated", true).is("bot_difficulty", null)
+            : query.eq("is_rated", true);
+        } else if (typeFilter === "casual") {
+          query = includeBotCol
+            ? query.eq("is_rated", false).is("bot_difficulty", null)
+            : query.eq("is_rated", false);
+        } else if (typeFilter === "bot") {
+          query = includeBotCol
+            ? query.not("bot_difficulty", "is", null)
+            : query.is("white_player_id", null).is("black_player_id", null);
+        }
+
+        return query
+          .order("ended_at", { ascending: false, nullsFirst: false })
+          .range(offset, offset + PAGE_SIZE - 1);
+      };
+
+      let { data, error: qError, count } = await runQuery(true);
+      if (qError?.code === "42703") {
+        ({ data, error: qError, count } = await runQuery(false));
       }
-
-      if (typeFilter === "rated") {
-        query = query.eq("is_rated", true).is("bot_difficulty", null);
-      } else if (typeFilter === "casual") {
-        query = query.eq("is_rated", false).is("bot_difficulty", null);
-      } else if (typeFilter === "bot") {
-        query = query.not("bot_difficulty", "is", null);
-      }
-
-      const { data, error: qError, count } = await query
-        .order("ended_at", { ascending: false, nullsFirst: false })
-        .range(offset, offset + PAGE_SIZE - 1);
       if (seq !== loadSeq.current) return; // superseded by a newer load
 
       if (qError) {

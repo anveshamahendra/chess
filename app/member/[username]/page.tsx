@@ -74,17 +74,30 @@ export default function MemberPage() {
           setStatus("found");
           // Their last few finished games: spectator RLS lets any signed-in
           // user read games that have left the waiting room.
-          const { data: recentGames } = await supabase
+          const colsWithBot =
+            "id, result, ended_at, bot_difficulty, white_player_id, " +
+            "white:profiles!games_white_player_id_fkey(username, display_name), " +
+            "black:profiles!games_black_player_id_fkey(username, display_name)";
+          const colsBase =
+            "id, result, ended_at, white_player_id, " +
+            "white:profiles!games_white_player_id_fkey(username, display_name), " +
+            "black:profiles!games_black_player_id_fkey(username, display_name)";
+          let { data: recentGames, error: recentErr } = await supabase
             .from("games")
-            .select(
-              "id, result, ended_at, bot_difficulty, white_player_id, " +
-                "white:profiles!games_white_player_id_fkey(username, display_name), " +
-                "black:profiles!games_black_player_id_fkey(username, display_name)"
-            )
+            .select(colsWithBot)
             .or(`white_player_id.eq.${data.id},black_player_id.eq.${data.id}`)
             .eq("status", "completed")
             .order("ended_at", { ascending: false, nullsFirst: false })
             .limit(5);
+          if (recentErr?.code === "42703") {
+            ({ data: recentGames } = await supabase
+              .from("games")
+              .select(colsBase)
+              .or(`white_player_id.eq.${data.id},black_player_id.eq.${data.id}`)
+              .eq("status", "completed")
+              .order("ended_at", { ascending: false, nullsFirst: false })
+              .limit(5));
+          }
           if (!cancelled) setRecent((recentGames ?? []) as unknown as ProfileGame[]);
         } else {
           setStatus("missing");
