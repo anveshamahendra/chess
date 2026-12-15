@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { TIME_CONTROL_PRESETS, TimeControl } from "@/lib/timeControl";
 import { cn } from "@/lib/utils";
-import { Radar } from "lucide-react";
+import { Radar, Bot } from "lucide-react";
 
 const TIME_CONTROLS: TimeControl[] = TIME_CONTROL_PRESETS;
 
@@ -19,6 +19,7 @@ export default function NewGamePage() {
   const [isRated, setIsRated] = useState(true);
   const [creating, setCreating] = useState(false);
   const [queueing, setQueueing] = useState(false);
+  const [noOpponentFound, setNoOpponentFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   // Drives the polling loop; flipped off on cancel, on match, and on unmount
@@ -29,8 +30,8 @@ export default function NewGamePage() {
   // deleting the queue row (a DELETE that lands first would just be
   // re-created by the still-running POST).
   const pollPromiseRef = useRef<Promise<void> | null>(null);
-  // Stop searching after this long — nobody is online for this time control.
-  const QUEUE_TIMEOUT_MS = 90_000;
+  // Stop searching after 30s — nobody is online for this time control.
+  const QUEUE_TIMEOUT_MS = 30_000;
 
   // Pre-select a time control when linked from home page quick-play buttons.
   useEffect(() => {
@@ -52,6 +53,7 @@ export default function NewGamePage() {
   async function handleCreate() {
     setCreating(true);
     setError(null);
+    setNoOpponentFound(false);
     try {
       const res = await fetch("/api/games", {
         method: "POST",
@@ -117,7 +119,8 @@ export default function NewGamePage() {
       if (Date.now() - queueStartedAtRef.current > QUEUE_TIMEOUT_MS) {
         queueActiveRef.current = false;
         setQueueing(false);
-        setError("No opponent found right now — use Create game to invite a friend.");
+        setNoOpponentFound(true);
+        fetch("/api/matchmaking", { method: "DELETE" }).catch(() => {});
         return;
       }
       setTimeout(() => void pollMatchmaking(), delayMs);
@@ -129,6 +132,7 @@ export default function NewGamePage() {
 
   function handleQuickMatch() {
     setError(null);
+    setNoOpponentFound(false);
     queueActiveRef.current = true;
     queueStartedAtRef.current = Date.now();
     setQueueing(true);
@@ -207,6 +211,25 @@ export default function NewGamePage() {
 
           {error && <p className="text-[#ef4444] text-sm mb-4">{error}</p>}
 
+          {noOpponentFound && !queueing && (
+            <div className="rounded-2xl bg-card-alt border border-white/10 p-4 mb-4">
+              <p className="text-white text-sm font-medium mb-1">
+                No human opponent online right now
+              </p>
+              <p className="text-[#a3a3a3] text-xs mb-3">
+                Quick match needs another player searching at the same time. You can jump straight into a bot game or create an invite link for a friend.
+              </p>
+              <PillButton
+                variant="primary"
+                className="w-full flex items-center justify-center gap-2 !py-2.5 text-sm"
+                onClick={() => router.push("/play/bot")}
+              >
+                <Bot className="h-4 w-4" />
+                Play vs Bot instead
+              </PillButton>
+            </div>
+          )}
+
           {authLoading ? (
             <PillButton variant="primary" className="w-full" disabled>
               Create game
@@ -240,6 +263,16 @@ export default function NewGamePage() {
               <PillButton variant="secondary" className="w-full" onClick={cancelQueue}>
                 Cancel
               </PillButton>
+              <button
+                type="button"
+                onClick={async () => {
+                  await cancelQueue();
+                  router.push("/play/bot");
+                }}
+                className="text-xs text-[#a3a3a3] hover:text-white transition-colors py-1"
+              >
+                Or play vs Bot right now →
+              </button>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
