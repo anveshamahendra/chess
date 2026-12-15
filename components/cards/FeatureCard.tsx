@@ -1,9 +1,10 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { LucideIcon } from "lucide-react";
+import { ArrowRight, LucideIcon } from "lucide-react";
 import { PillLink } from "@/components/ui/PillButton";
 import { Badge } from "@/components/ui/Badge";
+import { cn } from "@/lib/utils";
 
 interface FeatureCardProps {
   title: string;
@@ -13,6 +14,8 @@ interface FeatureCardProps {
   ctaLabel: string;
   href: string;
   tag?: "new" | "soon";
+  index?: number;
+  className?: string;
   previewImages?: string[];
 }
 
@@ -24,17 +27,31 @@ export function FeatureCard({
   ctaLabel,
   href,
   tag,
+  index = 0,
+  className,
   previewImages = [],
 }: FeatureCardProps) {
   return (
     <motion.div
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: Math.min(index * 0.05, 0.25), ease: "easeOut" }}
       whileHover={{ y: -4 }}
-      transition={{ type: "spring", stiffness: 300, damping: 20 }}
-      className="relative overflow-hidden rounded-[26px] bg-card border border-white/[0.06] shadow-lg p-6 md:p-8 flex flex-col"
+      className={cn(
+        "group relative overflow-hidden rounded-[26px] bg-card border border-white/[0.08] shadow-xl p-6 md:p-8 flex flex-col",
+        className
+      )}
     >
-      <div className="flex items-center gap-2 mb-6">
+      {/* Subtle accent glow in the top-left corner */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-16 -left-16 h-48 w-48 rounded-full opacity-[0.14] blur-2xl transition-opacity duration-300 group-hover:opacity-[0.24]"
+        style={{ backgroundColor: accentColor }}
+      />
+
+      <div className="relative flex items-center gap-2 mb-6">
         <div
-          className="flex h-14 w-14 items-center justify-center rounded-2xl"
+          className="flex h-14 w-14 items-center justify-center rounded-2xl shadow-lg ring-1 ring-white/20 transition-transform duration-300 group-hover:scale-105"
           style={{ backgroundColor: accentColor }}
         >
           <Icon className="h-6 w-6 text-white" strokeWidth={2} />
@@ -42,16 +59,23 @@ export function FeatureCard({
         {tag && <Badge>{tag}</Badge>}
       </div>
 
-      <h3 className="text-2xl md:text-3xl font-bold lowercase text-[#f5f5f5] mb-3">
+      <h3 className="relative text-2xl md:text-3xl font-bold lowercase text-[#f5f5f5] mb-2.5">
         {title}
       </h3>
-      <p className="text-[#a3a3a3] text-[15px] leading-relaxed mb-6 max-w-xs">
+      <p className="relative text-[#a3a3a3] text-[15px] leading-relaxed mb-7 max-w-sm">
         {description}
       </p>
 
-      <PillLink href={href} variant="primary">
-        {ctaLabel}
-      </PillLink>
+      <div className="relative mt-auto">
+        <PillLink
+          href={href}
+          variant="primary"
+          className="inline-flex items-center gap-2 group-hover:gap-2.5 transition-all"
+        >
+          <span>{ctaLabel}</span>
+          <ArrowRight className="h-4 w-4 opacity-70 transition-transform group-hover:translate-x-0.5" />
+        </PillLink>
+      </div>
 
       {previewImages.length > 0 && (
         <div className="relative mt-8 flex-1 min-h-[180px]">
