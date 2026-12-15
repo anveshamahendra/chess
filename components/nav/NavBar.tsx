@@ -13,11 +13,10 @@ import { createClient } from "@/lib/supabase/client";
 
 const links = [
   { label: "play", href: "/play/new" },
+  { label: "vs bot", href: "/play/bot" },
   { label: "puzzles", href: "/puzzles" },
-  { label: "friends", href: "/friends" },
   { label: "dashboard", href: "/dashboard" },
   { label: "leaderboard", href: "/leaderboard" },
-  { label: "watch", href: "/watch" },
 ];
 
 export function NavBar() {
