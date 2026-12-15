@@ -25,7 +25,7 @@ import { playSound } from "@/lib/sounds";
 import { createGame } from "@/lib/chess/engine";
 import { formatTimeControl } from "@/lib/timeControl";
 import { createClient } from "@/lib/supabase/client";
-import { Eye } from "lucide-react";
+import { Eye, Share2 } from "lucide-react";
 
 interface RoomLookup {
   // Absent for signed-out visitors: the API withholds the game id until the
@@ -270,6 +270,23 @@ export default function PlayRoomPage() {
     setCopied(ok);
     if (!ok) setActionError("Could not copy — select the link above and copy it manually.");
     else setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function handleNativeShare() {
+    const shareUrl = window.location.href;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "Play Chess with me",
+          text: `Join my chess game (room ${roomCode?.toUpperCase()})`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or share failed — fall back to copy if not cancelled
+      }
+    }
+    await handleCopyLink();
   }
 
   async function handleCancelGame() {
@@ -602,16 +619,34 @@ export default function PlayRoomPage() {
             )}
             {isWhite ? (
               <>
-                <p className="text-[#a3a3a3] text-sm mb-6">
-                  Share this link with a friend. The game starts as soon as they join.
+                <p className="text-[#a3a3a3] text-sm mb-4">
+                  Share this room code or link with a friend. The game starts as soon as they join.
                 </p>
-                <div className="rounded-2xl bg-card-alt px-4 py-3 mb-6 break-all text-white text-sm">
+                <div className="rounded-2xl bg-card-alt px-4 py-3 mb-3">
+                  <span className="block text-[11px] uppercase tracking-widest text-[#a3a3a3] mb-1">
+                    Room code
+                  </span>
+                  <span className="text-2xl font-bold font-mono tracking-[0.2em] text-white">
+                    {game.room_code}
+                  </span>
+                </div>
+                <div className="rounded-2xl bg-card-alt px-4 py-2.5 mb-6 break-all text-[#a3a3a3] text-xs">
                   {shareUrl}
                 </div>
                 <div className="flex flex-col gap-3">
-                  <PillButton variant="primary" className="w-full" onClick={handleCopyLink}>
-                    {copied ? "Copied!" : "Copy link"}
-                  </PillButton>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <PillButton variant="primary" className="w-full" onClick={handleCopyLink}>
+                      {copied ? "Copied!" : "Copy link"}
+                    </PillButton>
+                    <PillButton
+                      variant="secondary"
+                      className="w-full flex items-center justify-center gap-2"
+                      onClick={handleNativeShare}
+                    >
+                      <Share2 className="h-4 w-4" />
+                      Share
+                    </PillButton>
+                  </div>
                   <PillButton variant="danger" className="w-full" onClick={handleCancelGame}>
                     Cancel game
                   </PillButton>

@@ -36,7 +36,6 @@ const features = [
     accentColor: "var(--accent-puzzles)",
     ctaLabel: "play puzzles",
     href: "/puzzles",
-    tag: "new" as const,
   },
   {
     title: "leaderboard",

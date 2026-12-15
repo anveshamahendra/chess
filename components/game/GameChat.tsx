@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import { MessageSquare, Send } from "lucide-react";
+import { MessageSquare, Send, ChevronDown } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
 
@@ -20,6 +20,7 @@ export function GameChat({ gameId, opponentName }: { gameId: string; opponentNam
   const { user } = useAuth();
   const supabase = createClient();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -96,53 +97,75 @@ export function GameChat({ gameId, opponentName }: { gameId: string; opponentNam
 
   return (
     <div className="rounded-2xl bg-card overflow-hidden">
-      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/5">
-        <MessageSquare className="h-4 w-4 text-[#a3a3a3]" />
-        <span className="text-[#a3a3a3] text-sm">Chat</span>
-      </div>
-      <div ref={listRef} className="max-h-56 overflow-y-auto px-3 py-3 flex flex-col gap-2">
-        {messages.length === 0 && (
-          <p className="text-[#a3a3a3]/60 text-xs text-center py-2">Say hello 👋</p>
-        )}
-        {messages.map((m) => {
-          const mine = m.sender_id === myId;
-          return (
-            <div
-              key={m.id}
-              className={`max-w-[85%] rounded-xl px-3 py-2 text-sm break-words ${
-                mine
-                  ? "self-end bg-[#5b8def]/20 text-white"
-                  : "self-start bg-white/5 text-white"
-              }`}
-            >
-              {!mine && opponentName && (
-                <span className="block text-[10px] font-medium text-[#a3a3a3] mb-0.5">
-                  {opponentName}
-                </span>
-              )}
-              {m.body}
-            </div>
-          );
-        })}
-      </div>
-      {sendError && <p className="px-4 pb-1 text-[#ef4444] text-xs">{sendError}</p>}
-      <form onSubmit={handleSend} className="flex gap-2 border-t border-white/5 p-3">
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Message…"
-          maxLength={300}
-          className="flex-1 rounded-xl bg-card-alt px-3 py-2 text-sm text-white placeholder:text-[#a3a3a3] outline-none focus:ring-2 focus:ring-[#5b8def]"
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between px-4 py-2.5 text-left hover:bg-white/[0.03] transition-colors"
+      >
+        <span className="flex items-center gap-2">
+          <MessageSquare className="h-4 w-4 text-[#a3a3a3]" />
+          <span className="text-[#a3a3a3] text-sm">Chat</span>
+          {!open && messages.length > 0 && (
+            <span className="rounded-full bg-[#5b8def]/20 px-2 py-0.5 text-[11px] font-medium text-[#5b8def]">
+              {messages.length}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 text-[#a3a3a3] transition-transform ${open ? "rotate-180" : ""}`}
         />
-        <button
-          type="submit"
-          disabled={sending || !text.trim()}
-          aria-label="Send message"
-          className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#5b8def] text-white hover:bg-[#4a7ade] transition-colors disabled:opacity-40"
-        >
-          <Send className="h-4 w-4" />
-        </button>
-      </form>
+      </button>
+      {open && (
+        <>
+          <div
+            ref={listRef}
+            className="max-h-56 overflow-y-auto px-3 py-3 border-t border-white/5 flex flex-col gap-2"
+          >
+            {messages.length === 0 && (
+              <p className="text-[#a3a3a3]/60 text-xs text-center py-2">Say hello 👋</p>
+            )}
+            {messages.map((m) => {
+              const mine = m.sender_id === myId;
+              return (
+                <div
+                  key={m.id}
+                  className={`max-w-[85%] rounded-xl px-3 py-2 text-sm break-words ${
+                    mine
+                      ? "self-end bg-[#5b8def]/20 text-white"
+                      : "self-start bg-white/5 text-white"
+                  }`}
+                >
+                  {!mine && opponentName && (
+                    <span className="block text-[10px] font-medium text-[#a3a3a3] mb-0.5">
+                      {opponentName}
+                    </span>
+                  )}
+                  {m.body}
+                </div>
+              );
+            })}
+          </div>
+          {sendError && <p className="px-4 pb-1 text-[#ef4444] text-xs">{sendError}</p>}
+          <form onSubmit={handleSend} className="flex gap-2 border-t border-white/5 p-3">
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Message…"
+              maxLength={300}
+              className="flex-1 rounded-xl bg-card-alt px-3 py-2 text-sm text-white placeholder:text-[#a3a3a3] outline-none focus:ring-2 focus:ring-[#5b8def]"
+            />
+            <button
+              type="submit"
+              disabled={sending || !text.trim()}
+              aria-label="Send message"
+              className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#5b8def] text-white hover:bg-[#4a7ade] transition-colors disabled:opacity-40"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </>
+      )}
     </div>
   );
 }

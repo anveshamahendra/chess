@@ -11,7 +11,7 @@ const config: Config = {
         "card-alt": "var(--bg-card-alt)",
       },
       fontFamily: {
-        display: ["'Cabinet Grotesk'", "'General Sans'", "'Space Grotesk'", "Inter", "sans-serif"],
+        display: ["var(--font-inter)", "'Inter'", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
       },
       borderRadius: {
         card: "26px",
