@@ -13,31 +13,45 @@ export function useClock(
   turnStartedAtMs?: number | null
 ) {
   const [displayMs, setDisplayMs] = useState(serverRemainingMs);
+  const displayMsRef = useRef(serverRemainingMs);
   const lastServerValue = useRef(serverRemainingMs);
   const lastTick = useRef(Date.now());
+  const prevServerRef = useRef(serverRemainingMs);
+  const prevRunningRef = useRef(isRunning);
 
   useEffect(() => {
+    const serverChanged = prevServerRef.current !== serverRemainingMs;
+    const justStopped = prevRunningRef.current && !isRunning && !serverChanged;
+
+    prevServerRef.current = serverRemainingMs;
+    prevRunningRef.current = isRunning;
+
+    // When a game ends by resignation/checkmate, the non-mover's DB clock
+    // column isn't re-written — freezing displayMs keeps the clock stopped
+    // where it was instead of jumping backward to the pre-turn value.
+    if (justStopped) {
+      lastServerValue.current = displayMsRef.current;
+      lastTick.current = Date.now();
+      return;
+    }
+
     const elapsed =
       isRunning && turnStartedAtMs ? Math.max(0, Date.now() - turnStartedAtMs) : 0;
-    lastServerValue.current = Math.max(0, serverRemainingMs - elapsed);
-    setDisplayMs(lastServerValue.current);
+    const next = Math.max(0, serverRemainingMs - elapsed);
+    lastServerValue.current = next;
+    displayMsRef.current = next;
+    setDisplayMs(next);
     lastTick.current = Date.now();
   }, [serverRemainingMs, isRunning, turnStartedAtMs]);
 
-  // The countdown only ticks while it's your turn. When the turn changes the
-  // server value for *this* clock usually hasn't changed (only the mover's
-  // clock is written), so without re-basing lastTick here the interval would
-  // subtract the opponent's entire thinking time from your clock.
-  useEffect(() => {
-    lastTick.current = Date.now();
-    if (isRunning) setDisplayMs(lastServerValue.current);
-  }, [isRunning]);
-
   useEffect(() => {
     if (!isRunning) return;
+    lastTick.current = Date.now();
     const interval = setInterval(() => {
       const elapsed = Date.now() - lastTick.current;
-      setDisplayMs(Math.max(0, lastServerValue.current - elapsed));
+      const next = Math.max(0, lastServerValue.current - elapsed);
+      displayMsRef.current = next;
+      setDisplayMs(next);
     }, 100);
     return () => clearInterval(interval);
   }, [isRunning]);

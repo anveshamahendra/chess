@@ -174,16 +174,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // the update only matches if the game is still active AND still on the
   // position we validated against, so two simultaneous moves can't both land.
   const nextMoveNumber = (historyRows?.length ?? 0) + 1;
-  const { error: insertError } = await db.from("moves").insert({
-    game_id: params.id,
-    move_number: nextMoveNumber,
-    player_color: isWhite ? "white" : "black",
-    san: move.san,
-    from_square: move.from,
-    to_square: move.to,
-    fen_after: chess.fen(),
-    time_taken_ms: elapsedMs,
-  });
+  const { data: insertedMove, error: insertError } = await db
+    .from("moves")
+    .insert({
+      game_id: params.id,
+      move_number: nextMoveNumber,
+      player_color: isWhite ? "white" : "black",
+      san: move.san,
+      from_square: move.from,
+      to_square: move.to,
+      fen_after: chess.fen(),
+      time_taken_ms: elapsedMs,
+    })
+    .select()
+    .single();
 
   if (insertError) {
     // Unique violation = a concurrent request already recorded this ply.
@@ -221,5 +225,5 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await applyElo(db, params.id, whiteScore);
   }
 
-  return NextResponse.json({ game: updated, move });
+  return NextResponse.json({ game: updated, move: insertedMove });
 }

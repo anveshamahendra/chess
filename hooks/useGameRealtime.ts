@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 
 export interface GameRow {
@@ -47,10 +48,8 @@ export function useGameRealtime(gameId: string) {
   const [error, setError] = useState(false);
   const supabase = createClient();
   const retryRef = useRef(0);
-  // Monotonic sequence: a fetch started for a previous gameId that resolves
-  // late must not write its state (it would strand `loading` forever by
-  // resetting loadedGameId to the old id).
   const fetchSeq = useRef(0);
+  const channelRef = useRef<RealtimeChannel | null>(null);
 
   const fetchInitial = useCallback(async () => {
     const seq = ++fetchSeq.current;
@@ -66,11 +65,9 @@ export function useGameRealtime(gameId: string) {
       .select("*")
       .eq("id", gameId)
       .maybeSingle();
-    if (seq !== fetchSeq.current) return; // superseded by a newer fetch
+    if (seq !== fetchSeq.current) return;
 
     if (gameErr) {
-      // Transient/network failure — surface it as retryable instead of the
-      // permanent "not available" screen an RLS denial produces.
       setError(true);
       return;
     }
@@ -82,7 +79,7 @@ export function useGameRealtime(gameId: string) {
       .select("*")
       .eq("game_id", gameId)
       .order("move_number", { ascending: true });
-    if (seq !== fetchSeq.current) return; // superseded while loading moves
+    if (seq !== fetchSeq.current) return;
     setMoves((movesData as MoveRow[]) || []);
     setLoadedGameId(gameId);
   }, [gameId, supabase]);
@@ -92,17 +89,81 @@ export function useGameRealtime(gameId: string) {
     fetchInitial();
   }, [gameId, fetchInitial]);
 
-  // Only subscribe once the initial read succeeded: RLS only lets
-  // participants read the game, so a null result means subscribing would be
-  // pointless — and after joining we want a channel authorized as a
-  // participant.
+  // Apply a confirmed move/game snapshot directly (used both for the mover's
+  // own HTTP response and fast Realtime broadcast frames so the opponent sees
+  // moves in ~100ms without waiting on Postgres WAL replication).
+  const applyRemoteMove = useCallback(
+    (incomingGame: GameRow, incomingMove?: MoveRow | null) => {
+      if (!incomingGame || incomingGame.id !== gameId) return;
+      setGame((prev) => {
+        if (!prev) return incomingGame;
+        // Ignore stale broadcasts from earlier plies or after completion.
+        if (prev.status === "completed" && incomingGame.status === "active") return prev;
+        return incomingGame;
+      });
+      if (incomingMove) {
+        setMoves((prev) => {
+          if (
+            prev.some(
+              (m) =>
+                m.id === incomingMove.id ||
+                m.move_number === incomingMove.move_number
+            )
+          ) {
+            return prev;
+          }
+          return [...prev, incomingMove].sort(
+            (a, b) => a.move_number - b.move_number
+          );
+        });
+      }
+    },
+    [gameId]
+  );
+
+  const broadcastMove = useCallback(
+    (updatedGame: GameRow, moveRow?: MoveRow | null) => {
+      const ch = channelRef.current;
+      if (!ch) return;
+      void ch.send({
+        type: "broadcast",
+        event: "move",
+        payload: { game: updatedGame, move: moveRow ?? null },
+      });
+    },
+    []
+  );
+
+  const broadcastSync = useCallback(() => {
+    const ch = channelRef.current;
+    if (!ch) return;
+    void ch.send({
+      type: "broadcast",
+      event: "sync",
+      payload: { at: Date.now() },
+    });
+  }, []);
+
   const canSubscribe = !!game && game.id === gameId;
 
   useEffect(() => {
     if (!gameId || !canSubscribe) return;
 
     const channel = supabase
-      .channel(`game:${gameId}`)
+      .channel(`game:${gameId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on(
+        "broadcast",
+        { event: "move" },
+        ({ payload }) => {
+          const p = payload as { game?: GameRow; move?: MoveRow | null } | null;
+          if (p?.game) applyRemoteMove(p.game, p.move);
+        }
+      )
+      .on("broadcast", { event: "sync" }, () => {
+        void fetchInitial();
+      })
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "games", filter: `id=eq.${gameId}` },
@@ -113,18 +174,14 @@ export function useGameRealtime(gameId: string) {
         { event: "INSERT", schema: "public", table: "moves", filter: `game_id=eq.${gameId}` },
         (payload) => {
           const row = payload.new as MoveRow;
-          // A replayed event (or one arriving after the initial fetch already
-          // included it) must not duplicate the ply in the move list.
           setMoves((prev) =>
-            prev.some((m) => m.id === row.id) ? prev : [...prev, row]
+            prev.some((m) => m.id === row.id || m.move_number === row.move_number)
+              ? prev
+              : [...prev, row].sort((a, b) => a.move_number - b.move_number)
           );
         }
       )
-      .on("presence", { event: "sync" }, () => {})
       .subscribe((status) => {
-        // If the socket drops, Supabase resubscribes on its own — but any
-        // events missed meanwhile are gone. Refetch once per reconnect so a
-        // dropped frame can't freeze the board until a manual reload.
         if (status === "SUBSCRIBED") {
           if (retryRef.current > 0) {
             retryRef.current = 0;
@@ -135,14 +192,46 @@ export function useGameRealtime(gameId: string) {
         }
       });
 
+    channelRef.current = channel;
+
     return () => {
+      if (channelRef.current === channel) channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [gameId, canSubscribe, supabase, fetchInitial]);
+  }, [gameId, canSubscribe, supabase, fetchInitial, applyRemoteMove]);
 
-  // Derived synchronously so a gameId change never presents stale data as
-  // loaded (no flash of the wrong screen between renders).
+  // Mobile background/foreground recovery + lightweight fallback sync while
+  // waiting/active so a briefly paused mobile socket catches up right away.
+  const gameStatus = game?.status;
+  useEffect(() => {
+    if (!gameId || !canSubscribe) return;
+    if (gameStatus !== "waiting" && gameStatus !== "active") return;
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void fetchInitial();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") void fetchInitial();
+    }, gameStatus === "waiting" ? 2500 : 4000);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearInterval(poll);
+    };
+  }, [gameId, canSubscribe, gameStatus, fetchInitial]);
+
   const loading = gameId !== "" && loadedGameId !== gameId && !error;
 
-  return { game, moves, loading, error, refetch: fetchInitial };
+  return {
+    game,
+    moves,
+    loading,
+    error,
+    refetch: fetchInitial,
+    applyRemoteMove,
+    broadcastMove,
+    broadcastSync,
+  };
 }

@@ -8,7 +8,6 @@ import { PillButton } from "@/components/ui/PillButton";
 import { ChessBoard } from "@/components/board/ChessBoard";
 import { BoardToolbar } from "@/components/board/BoardToolbar";
 import { CapturedPieces } from "@/components/game/CapturedPieces";
-import { ClockDisplay } from "@/components/game/ClockDisplay";
 import { MoveList } from "@/components/game/MoveList";
 import { MoveHistoryNav } from "@/components/game/MoveHistoryNav";
 import { Modal } from "@/components/ui/Modal";
@@ -36,6 +35,13 @@ const TIME_CONTROLS: TimeControl[] = [
   { label: "Casual (∞)", minutes: 0, increment: 0 },
   ...TIME_CONTROL_PRESETS,
 ];
+
+function formatClock(ms: number): string {
+  const safe = Math.max(0, ms);
+  const minutes = Math.floor(safe / 60000);
+  const seconds = Math.floor((safe % 60000) / 1000);
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
 
 export default function PlayBotPage() {
   const router = useRouter();
@@ -563,6 +569,19 @@ export default function PlayBotPage() {
                         Your turn
                       </span>
                     )}
+                    {selectedTC.minutes > 0 && (
+                      <span
+                        className={cn(
+                          "rounded-xl px-2.5 py-1 text-base font-bold tabular-nums",
+                          isPlayerTurn && !gameOver
+                            ? "bg-white text-[#0a0a0a]"
+                            : "bg-card-alt text-[#a3a3a3]",
+                          playerTimeMs < 10000 && isPlayerTurn && !gameOver && "text-[#ef4444]"
+                        )}
+                      >
+                        {formatClock(playerTimeMs)}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -598,6 +617,19 @@ export default function PlayBotPage() {
                         <span>Thinking…</span>
                       </div>
                     )}
+                    {selectedTC.minutes > 0 && (
+                      <span
+                        className={cn(
+                          "rounded-xl px-2.5 py-1 text-base font-bold tabular-nums",
+                          !isPlayerTurn && !gameOver
+                            ? "bg-white text-[#0a0a0a]"
+                            : "bg-card-alt text-[#a3a3a3]",
+                          botTimeMs < 10000 && !isPlayerTurn && !gameOver && "text-[#ef4444]"
+                        )}
+                      >
+                        {formatClock(botTimeMs)}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -628,18 +660,6 @@ export default function PlayBotPage() {
 
           {/* Sidebar Controls */}
           <div className="w-full max-w-sm flex flex-col gap-3">
-            {/* Clocks (if timed) */}
-            {selectedTC.minutes > 0 && (
-              <>
-                <ClockDisplay
-                  label="Bot"
-                  remainingMs={botTimeMs}
-                  isRunning={inGame && !gameOver && !isPlayerTurn}
-                  active={!isPlayerTurn && !gameOver}
-                />
-              </>
-            )}
-
             {/* Move List */}
             <MoveList moves={moves} cursor={history.cursor} onSelect={history.goTo} />
 
@@ -649,15 +669,6 @@ export default function PlayBotPage() {
                 count={moves.length}
                 onGoTo={history.goTo}
                 onStep={history.step}
-              />
-            )}
-
-            {selectedTC.minutes > 0 && (
-              <ClockDisplay
-                label="You"
-                remainingMs={playerTimeMs}
-                isRunning={inGame && !gameOver && isPlayerTurn}
-                active={isPlayerTurn && !gameOver}
               />
             )}
 

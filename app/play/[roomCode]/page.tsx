@@ -25,7 +25,7 @@ import { playSound } from "@/lib/sounds";
 import { createGame } from "@/lib/chess/engine";
 import { formatTimeControl } from "@/lib/timeControl";
 import { createClient } from "@/lib/supabase/client";
-import { Eye, Share2 } from "lucide-react";
+import { Eye, Share2, Copy } from "lucide-react";
 
 interface RoomLookup {
   // Absent for signed-out visitors: the API withholds the game id until the
@@ -46,7 +46,7 @@ export default function PlayRoomPage() {
   const [showEndModal, setShowEndModal] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [countdownSecs, setCountdownSecs] = useState(0);
-  const [copied, setCopied] = useState(false);
+  const [copiedKind, setCopiedKind] = useState<"code" | "link" | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
   const [boardFlipped, setBoardFlipped] = useState(false);
@@ -112,7 +112,16 @@ export default function PlayRoomPage() {
   }, [roomCode, authLoading, user?.id]);
 
   const gameId = lookup?.id ?? "";
-  const { game, moves, loading: gameLoading, error: gameError, refetch } = useGameRealtime(gameId);
+  const {
+    game,
+    moves,
+    loading: gameLoading,
+    error: gameError,
+    refetch,
+    applyRemoteMove,
+    broadcastMove,
+    broadcastSync,
+  } = useGameRealtime(gameId);
   const history = usePlyCursor(moves.length);
 
   // Player display names for the clock labels (display_name is primary,
@@ -230,6 +239,7 @@ export default function PlayRoomPage() {
       }
       // We're a participant now — refetch (RLS blocked the read until this
       // point). Keep joining=true so the invite UI can't flash again.
+      broadcastSync();
       await refetch();
     } catch {
       setLookupError("Network problem — check your connection and try again.");
@@ -241,12 +251,11 @@ export default function PlayRoomPage() {
   // Clipboard is unavailable on non-HTTPS origins and in many mobile
   // WebViews; fall back to a hidden textarea + execCommand, and always tell
   // the user whether the copy worked.
-  async function handleCopyLink() {
-    const shareUrl = window.location.href;
+  async function copyText(value: string, kind: "code" | "link") {
     let ok = false;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+        await navigator.clipboard.writeText(value);
         ok = true;
       }
     } catch {
@@ -255,7 +264,7 @@ export default function PlayRoomPage() {
     if (!ok) {
       try {
         const ta = document.createElement("textarea");
-        ta.value = shareUrl;
+        ta.value = value;
         ta.setAttribute("readonly", "");
         ta.style.position = "fixed";
         ta.style.opacity = "0";
@@ -267,9 +276,18 @@ export default function PlayRoomPage() {
         ok = false;
       }
     }
-    setCopied(ok);
-    if (!ok) setActionError("Could not copy — select the link above and copy it manually.");
-    else setTimeout(() => setCopied(false), 2000);
+    setCopiedKind(ok ? kind : null);
+    if (!ok) setActionError("Could not copy — copy it manually from above.");
+    else setTimeout(() => setCopiedKind(null), 2000);
+  }
+
+  async function handleCopyCode() {
+    const code = game?.room_code ?? roomCode?.toUpperCase() ?? "";
+    await copyText(code, "code");
+  }
+
+  async function handleCopyLink() {
+    await copyText(window.location.href, "link");
   }
 
   async function handleNativeShare() {
@@ -341,15 +359,19 @@ export default function PlayRoomPage() {
         if (!res.ok) {
           setOptimistic(null); // rollback — server rejected the move
           await reportActionError(res);
+          return;
         }
-        // On success, keep the optimistic board until realtime (or the next
-        // fen_current) supersedes it — see the clear effect below.
+        const body = await res.json().catch(() => null);
+        if (body?.game) {
+          applyRemoteMove(body.game, body.move);
+          broadcastMove(body.game, body.move);
+        }
       } catch {
         setOptimistic(null);
         setActionError("Connection problem — move not saved.");
       }
     },
-    [gameId, game, optimistic, reportActionError],
+    [gameId, game, optimistic, reportActionError, applyRemoteMove, broadcastMove],
   );
 
   // Drop the optimistic position once the server's fen_current reflects any
@@ -365,6 +387,10 @@ export default function PlayRoomPage() {
     if (!gameId) return;
     const res = await fetch(`/api/games/${gameId}/resign`, { method: "POST" });
     if (!res.ok) await reportActionError(res);
+    else {
+      broadcastSync();
+      void refetch();
+    }
   }
 
   async function handleDrawOffer(action: "offer" | "accept" | "decline") {
@@ -375,6 +401,10 @@ export default function PlayRoomPage() {
       body: JSON.stringify({ action }),
     });
     if (!res.ok) await reportActionError(res);
+    else {
+      broadcastSync();
+      void refetch();
+    }
   }
 
   async function handleRematch(action: "offer" | "accept" | "decline") {
@@ -391,6 +421,8 @@ export default function PlayRoomPage() {
         return;
       }
       const body = await res.json().catch(() => null);
+      broadcastSync();
+      void refetch();
       // The acceptor gets the new room code straight from the response; the
       // offerer follows the realtime update on the old game (effect below).
       if (action === "accept" && body?.roomCode) {
@@ -622,21 +654,27 @@ export default function PlayRoomPage() {
                 <p className="text-[#a3a3a3] text-sm mb-4">
                   Share this room code or link with a friend. The game starts as soon as they join.
                 </p>
-                <div className="rounded-2xl bg-card-alt px-4 py-3 mb-3">
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  title="Tap to copy room code"
+                  className="w-full rounded-2xl bg-card-alt hover:bg-[#1f1f1f] px-4 py-3 mb-3 transition-colors group"
+                >
                   <span className="block text-[11px] uppercase tracking-widest text-[#a3a3a3] mb-1">
-                    Room code
+                    {copiedKind === "code" ? "Code copied!" : "Room code (tap to copy)"}
                   </span>
-                  <span className="text-2xl font-bold font-mono tracking-[0.2em] text-white">
+                  <span className="inline-flex items-center gap-2 text-2xl font-bold font-mono tracking-[0.2em] text-white">
                     {game.room_code}
+                    <Copy className="h-4 w-4 text-[#a3a3a3] group-hover:text-white transition-colors" />
                   </span>
-                </div>
+                </button>
                 <div className="rounded-2xl bg-card-alt px-4 py-2.5 mb-6 break-all text-[#a3a3a3] text-xs">
                   {shareUrl}
                 </div>
                 <div className="flex flex-col gap-3">
                   <div className="grid grid-cols-2 gap-2.5">
-                    <PillButton variant="primary" className="w-full" onClick={handleCopyLink}>
-                      {copied ? "Copied!" : "Copy link"}
+                    <PillButton variant="primary" className="w-full" onClick={handleCopyCode}>
+                      {copiedKind === "code" ? "Code copied!" : "Copy code"}
                     </PillButton>
                     <PillButton
                       variant="secondary"
@@ -644,9 +682,16 @@ export default function PlayRoomPage() {
                       onClick={handleNativeShare}
                     >
                       <Share2 className="h-4 w-4" />
-                      Share
+                      Share link
                     </PillButton>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    className="text-xs text-[#a3a3a3] hover:text-white underline underline-offset-2 py-1 transition-colors"
+                  >
+                    {copiedKind === "link" ? "Full link copied!" : "Copy full invite link"}
+                  </button>
                   <PillButton variant="danger" className="w-full" onClick={handleCancelGame}>
                     Cancel game
                   </PillButton>
@@ -681,7 +726,7 @@ export default function PlayRoomPage() {
   const inCountdown = countdownSecs > 0;
   // Clocks tick for spectators too: the stored remaining times plus the
   // side-to-move's turn gives the same running view the players have.
-  const clockActive = game.status === "active" && !inCountdown;
+  const clockActive = game.status === "active" && !inCountdown && !liveChess.isGameOver();
   const topRunning = clockActive && topIsWhite === whiteToMove;
   const bottomRunning = clockActive && !topRunning;
   // When the current turn began: stored remaining times are as of each
@@ -692,6 +737,29 @@ export default function PlayRoomPage() {
     : game.started_at
       ? new Date(game.started_at).getTime()
       : null;
+
+  const topLabel = playerNames
+    ? topIsWhite
+      ? playerNames.white
+      : playerNames.black
+    : isParticipant
+      ? topIsWhite === isWhite
+        ? "You"
+        : "Opponent"
+      : topIsWhite
+        ? "White"
+        : "Black";
+  const bottomLabel = playerNames
+    ? topIsWhite
+      ? playerNames.black
+      : playerNames.white
+    : isParticipant
+      ? topIsWhite === isWhite
+        ? "Opponent"
+        : "You"
+      : topIsWhite
+        ? "Black"
+        : "White";
 
   return (
     <div className="min-h-screen bg-page">
@@ -707,6 +775,18 @@ export default function PlayRoomPage() {
       )}
       <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-5 md:py-8">
         <div className="flex flex-col items-center w-full lg:w-auto">
+          <div className="w-full max-w-[560px] mb-3">
+            <ClockDisplay
+              label={topLabel}
+              remainingMs={topIsWhite ? game.white_time_remaining_ms : game.black_time_remaining_ms}
+              isRunning={topRunning}
+              active={topRunning}
+              turnStartedAtMs={turnStartedAtMs}
+              captured={captured[topSide]}
+              advantage={material[topSide]}
+              inCheck={sideInCheck === (topIsWhite ? "w" : "b")}
+            />
+          </div>
           <div className="relative flex justify-center w-full lg:w-auto">
             <ChessBoard
               fen={viewFen}
@@ -739,6 +819,18 @@ export default function PlayRoomPage() {
               </div>
             )}
           </div>
+          <div className="w-full max-w-[560px] mt-3">
+            <ClockDisplay
+              label={bottomLabel}
+              remainingMs={topIsWhite ? game.black_time_remaining_ms : game.white_time_remaining_ms}
+              isRunning={bottomRunning}
+              active={bottomRunning}
+              turnStartedAtMs={turnStartedAtMs}
+              captured={captured[bottomSide]}
+              advantage={material[bottomSide]}
+              inCheck={sideInCheck === (topIsWhite ? "b" : "w")}
+            />
+          </div>
           <BoardToolbar
             flipped={boardFlipped}
             onFlip={() => setBoardFlipped((f) => !f)}
@@ -763,28 +855,6 @@ export default function PlayRoomPage() {
             <span className="text-white/20">·</span>
             {game.is_rated ? "Rated" : "Casual"}
           </div>
-          <ClockDisplay
-            label={
-              playerNames
-                ? topIsWhite
-                  ? playerNames.white
-                  : playerNames.black
-                : isParticipant
-                  ? topIsWhite === isWhite
-                    ? "You"
-                    : "Opponent"
-                  : topIsWhite
-                    ? "White"
-                    : "Black"
-            }
-            remainingMs={topIsWhite ? game.white_time_remaining_ms : game.black_time_remaining_ms}
-            isRunning={topRunning}
-            active={topRunning}
-            turnStartedAtMs={turnStartedAtMs}
-            captured={captured[topSide]}
-            advantage={material[topSide]}
-            inCheck={sideInCheck === (topIsWhite ? "w" : "b")}
-          />
           <MoveList moves={moves} cursor={history.cursor} onSelect={history.goTo} />
           {moves.length > 0 && (
             <MoveHistoryNav
@@ -794,28 +864,6 @@ export default function PlayRoomPage() {
               onStep={history.step}
             />
           )}
-          <ClockDisplay
-            label={
-              playerNames
-                ? topIsWhite
-                  ? playerNames.black
-                  : playerNames.white
-                : isParticipant
-                  ? topIsWhite === isWhite
-                    ? "Opponent"
-                    : "You"
-                  : topIsWhite
-                    ? "Black"
-                    : "White"
-            }
-            remainingMs={topIsWhite ? game.black_time_remaining_ms : game.white_time_remaining_ms}
-            isRunning={bottomRunning}
-            active={bottomRunning}
-            turnStartedAtMs={turnStartedAtMs}
-            captured={captured[bottomSide]}
-            advantage={material[bottomSide]}
-            inCheck={sideInCheck === (topIsWhite ? "b" : "w")}
-          />
 
           {isParticipant && game.draw_offered_by && game.status === "active" && (
             <DrawOfferBanner
