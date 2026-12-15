@@ -541,7 +541,7 @@ export default function PlayBotPage() {
         </div>
       ) : (
         // Active Game Screen
-        <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-8 max-w-6xl mx-auto">
+        <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-5 md:py-8 max-w-6xl mx-auto">
           {/* Chess Board Area */}
           <div className="flex flex-col items-center w-full lg:w-auto">
             {(() => {
@@ -681,6 +681,16 @@ export default function PlayBotPage() {
                 Resign
               </button>
             </div>
+
+            {gameOver && !showEndModal && (
+              <button
+                onClick={startNewGame}
+                className="flex items-center justify-center gap-2 rounded-2xl bg-white py-3 text-sm font-semibold text-[#0a0a0a] hover:brightness-95 transition"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Play Again
+              </button>
+            )}
 
             <button
               onClick={() => {

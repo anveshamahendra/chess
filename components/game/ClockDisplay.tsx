@@ -12,6 +12,7 @@ export function ClockDisplay({
   active,
   captured,
   advantage,
+  inCheck,
   turnStartedAtMs,
 }: {
   remainingMs: number;
@@ -20,6 +21,7 @@ export function ClockDisplay({
   active: boolean;
   captured?: readonly CapturedPiece[];
   advantage?: number;
+  inCheck?: boolean;
   turnStartedAtMs?: number | null;
 }) {
   const { formatted, isLow } = useClock(remainingMs, isRunning, turnStartedAtMs);
@@ -32,7 +34,14 @@ export function ClockDisplay({
       )}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-sm font-medium truncate">{label}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-medium truncate">{label}</span>
+          {inCheck && (
+            <span className="text-[11px] font-semibold bg-[#ef4444]/20 text-[#ef4444] px-2 py-0.5 rounded-full shrink-0">
+              Check
+            </span>
+          )}
+        </div>
         <CapturedPieces pieces={captured ?? []} advantage={advantage} />
       </div>
       <span className={cn("text-xl font-bold tabular-nums", isLow && active && "text-[#ef4444]")}>

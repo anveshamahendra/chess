@@ -673,7 +673,9 @@ export default function PlayRoomPage() {
   // FEN (" w " / " b ") would report nobody's turn. Derive it with chess.js.
   // While an optimistic move is pending, derive from that position so the UI
   // (turn indicator, interactivity) flips immediately.
-  const whiteToMove = createGame(liveFen).turn() === "w";
+  const liveChess = createGame(liveFen);
+  const whiteToMove = liveChess.turn() === "w";
+  const sideInCheck = game.status === "active" && liveChess.inCheck() ? (whiteToMove ? "w" : "b") : null;
   const isMyTurn =
     (whiteToMove && isWhite) || (!whiteToMove && isBlack);
   const inCountdown = countdownSecs > 0;
@@ -703,7 +705,7 @@ export default function PlayRoomPage() {
           </div>
         </div>
       )}
-      <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-8">
+      <div className="flex flex-col lg:flex-row items-start justify-center gap-6 px-4 py-5 md:py-8">
         <div className="flex flex-col items-center w-full lg:w-auto">
           <div className="relative flex justify-center w-full lg:w-auto">
             <ChessBoard
@@ -781,6 +783,7 @@ export default function PlayRoomPage() {
             turnStartedAtMs={turnStartedAtMs}
             captured={captured[topSide]}
             advantage={material[topSide]}
+            inCheck={sideInCheck === (topIsWhite ? "w" : "b")}
           />
           <MoveList moves={moves} cursor={history.cursor} onSelect={history.goTo} />
           {moves.length > 0 && (
@@ -811,6 +814,7 @@ export default function PlayRoomPage() {
             turnStartedAtMs={turnStartedAtMs}
             captured={captured[bottomSide]}
             advantage={material[bottomSide]}
+            inCheck={sideInCheck === (topIsWhite ? "b" : "w")}
           />
 
           {isParticipant && game.draw_offered_by && game.status === "active" && (
@@ -836,6 +840,25 @@ export default function PlayRoomPage() {
               onDecline={() => handleRematch("decline")}
               busy={rematchBusy}
             />
+          )}
+
+          {game.status === "completed" && !showEndModal && (
+            <div className="flex gap-2">
+              <PillButton
+                variant="primary"
+                className="flex-1 !py-2.5 text-sm"
+                onClick={() => router.push(`/analysis/${game.id}`)}
+              >
+                View analysis
+              </PillButton>
+              <PillButton
+                variant="secondary"
+                className="flex-1 !py-2.5 text-sm"
+                onClick={() => setShowEndModal(true)}
+              >
+                Result
+              </PillButton>
+            </div>
           )}
 
           {isParticipant && (

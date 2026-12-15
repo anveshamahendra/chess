@@ -448,7 +448,7 @@ export default function PuzzlesPage() {
     <div className="min-h-screen bg-page">
       <NavBar />
 
-      <div className="max-w-6xl mx-auto px-4 py-8">
+      <div className="max-w-6xl mx-auto px-4 py-5 md:py-8">
         {/* Header and Stats Banner */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
           <div>
@@ -543,8 +543,8 @@ export default function PuzzlesPage() {
           {/* Chess Board Container */}
           <div className="flex flex-col items-center w-full lg:w-auto">
             {/* Top Indicator */}
-            <div className="w-full max-w-[560px] flex items-center justify-between bg-card rounded-2xl px-4 py-3 mb-3 text-white">
-              <div className="flex items-center gap-2.5">
+            <div className="w-full max-w-[560px] flex flex-wrap items-center justify-between gap-2 bg-card rounded-2xl px-4 py-3 mb-3 text-white">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold">{activePuzzle.title}</span>
                 <span className="text-xs bg-white/10 px-2 py-0.5 rounded-md font-mono text-[#34c77b]">
                   {activePuzzle.rating} elo
