@@ -464,7 +464,7 @@ export default function PlayBotPage() {
       {!inGame ? (
         // Setup Screen
         <div className="flex justify-center px-4 py-10">
-          <div className="w-full max-w-md rounded-[26px] bg-card p-8 shadow-2xl">
+          <div className="w-full max-w-md rounded-[26px] bg-card p-5 sm:p-8 shadow-2xl">
             <div className="flex items-center gap-3 mb-2">
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#f5a524]/20 text-[#f5a524]">
                 <Bot className="h-6 w-6" />
@@ -477,23 +477,23 @@ export default function PlayBotPage() {
 
             {/* Difficulty */}
             <p className="text-[#a3a3a3] text-sm mb-2 font-medium">Difficulty Level</p>
-            <div className="grid grid-cols-2 gap-2 mb-6">
+            <div className="grid grid-cols-2 gap-2.5 mb-6">
               {DIFFICULTIES.map((d) => (
                 <button
                   key={d.id}
                   onClick={() => setDifficulty(d.id)}
                   className={cn(
-                    "flex flex-col items-start p-3 rounded-2xl border text-left transition-all",
+                    "min-w-0 flex flex-col items-start p-3 rounded-2xl border text-left transition-all",
                     difficulty === d.id
                       ? "bg-[#1f1f1f] border-white/40 shadow-md"
                       : "bg-card-alt border-transparent text-[#a3a3a3] hover:bg-[#181818]"
                   )}
                 >
-                  <div className="flex items-center justify-between w-full mb-1">
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap w-full mb-1">
                     <span className="font-semibold text-sm text-white">{d.name}</span>
-                    <span className={cn("text-xs font-mono font-bold", d.color)}>~{d.elo}</span>
+                    <span className={cn("text-xs font-mono font-bold shrink-0", d.color)}>~{d.elo}</span>
                   </div>
-                  <span className="text-xs text-[#a3a3a3] line-clamp-1">{d.desc}</span>
+                  <span className="text-xs text-[#a3a3a3] leading-snug">{d.desc}</span>
                 </button>
               ))}
             </div>
@@ -504,35 +504,35 @@ export default function PlayBotPage() {
               <button
                 onClick={() => setColorChoice("white")}
                 className={cn(
-                  "py-3 rounded-2xl text-sm font-medium flex items-center justify-center gap-2 transition-colors",
+                  "px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-medium flex items-center justify-center gap-1 sm:gap-2 transition-colors",
                   colorChoice === "white"
                     ? "bg-white text-[#0a0a0a]"
                     : "bg-card-alt text-[#a3a3a3] hover:bg-[#1a1a1a]"
                 )}
               >
-                <span className="text-lg">⚪</span> White
+                <span className="text-base sm:text-lg">⚪</span> White
               </button>
               <button
                 onClick={() => setColorChoice("black")}
                 className={cn(
-                  "py-3 rounded-2xl text-sm font-medium flex items-center justify-center gap-2 transition-colors",
+                  "px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-medium flex items-center justify-center gap-1 sm:gap-2 transition-colors",
                   colorChoice === "black"
                     ? "bg-white text-[#0a0a0a]"
                     : "bg-card-alt text-[#a3a3a3] hover:bg-[#1a1a1a]"
                 )}
               >
-                <span className="text-lg">⚫</span> Black
+                <span className="text-base sm:text-lg">⚫</span> Black
               </button>
               <button
                 onClick={() => setColorChoice("random")}
                 className={cn(
-                  "py-3 rounded-2xl text-sm font-medium flex items-center justify-center gap-2 transition-colors",
+                  "px-2 py-2.5 rounded-2xl text-xs sm:text-sm font-medium flex items-center justify-center gap-1 sm:gap-2 transition-colors",
                   colorChoice === "random"
                     ? "bg-white text-[#0a0a0a]"
                     : "bg-card-alt text-[#a3a3a3] hover:bg-[#1a1a1a]"
                 )}
               >
-                <span className="text-lg">🎲</span> Random
+                <span className="text-base sm:text-lg">🎲</span> Random
               </button>
             </div>
 

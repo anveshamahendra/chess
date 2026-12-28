@@ -36,6 +36,7 @@ export default function DashboardPage() {
 
   const [ratingHistory, setRatingHistory] = useState<{ date: string; rating: number }[]>([]);
   const [recentGames, setRecentGames] = useState<RecentGame[]>([]);
+  const [statsLoading, setStatsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
@@ -53,6 +54,7 @@ export default function DashboardPage() {
     if (!account) return;
     let cancelled = false;
     setLoadError(false);
+    setStatsLoading(true);
 
     (async () => {
       try {
@@ -128,6 +130,8 @@ export default function DashboardPage() {
         setRecentGames(games);
       } catch {
         if (!cancelled) setLoadError(true);
+      } finally {
+        if (!cancelled) setStatsLoading(false);
       }
     })();
 
@@ -219,7 +223,7 @@ export default function DashboardPage() {
               ) : (
                 <>
                   <RatingChart data={ratingHistory} />
-                  <RecentGamesList games={recentGames} />
+                  <RecentGamesList games={recentGames} loading={statsLoading} />
                 </>
               )}
             </div>

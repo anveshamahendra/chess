@@ -500,6 +500,9 @@ export default function PuzzlesPage() {
               onChange={(e) => {
                 setFilterDifficulty(e.target.value);
                 setCurrentIndex(0);
+                setStatus("in_progress");
+                setFeedbackMsg(null);
+                setRatingDiff(null);
               }}
               className="bg-[#f5f5f4] text-xs font-medium text-gray-800 rounded-xl px-3 py-1.5 border-0 focus:ring-2 focus:ring-black outline-none cursor-pointer dark:bg-[#262626] dark:text-gray-200 dark:focus:ring-white"
             >
@@ -515,6 +518,9 @@ export default function PuzzlesPage() {
               onChange={(e) => {
                 setFilterTheme(e.target.value);
                 setCurrentIndex(0);
+                setStatus("in_progress");
+                setFeedbackMsg(null);
+                setRatingDiff(null);
               }}
               className="bg-[#f5f5f4] text-xs font-medium text-gray-800 rounded-xl px-3 py-1.5 border-0 focus:ring-2 focus:ring-black outline-none cursor-pointer dark:bg-[#262626] dark:text-gray-200 dark:focus:ring-white"
             >
@@ -592,9 +598,9 @@ export default function PuzzlesPage() {
                   className={cn(
                     "w-full max-w-[560px] mt-3 px-4 py-2.5 rounded-2xl text-sm font-medium flex items-center justify-between",
                     status === "solved"
-                      ? "bg-[#22c55e]/15 text-[#16a34a] border border-[#22c55e]/30"
+                      ? "bg-[#22c55e]/15 text-[#15803d] dark:text-[#4ade80] border border-[#22c55e]/30"
                       : status === "failed"
-                      ? "bg-[#ef4444]/15 text-[#dc2626] border border-[#ef4444]/30"
+                      ? "bg-[#ef4444]/15 text-[#dc2626] dark:text-[#f87171] border border-[#ef4444]/30"
                       : "bg-card text-white"
                   )}
                 >
@@ -613,7 +619,9 @@ export default function PuzzlesPage() {
                     <span
                       className={cn(
                         "text-xs font-bold font-mono px-2 py-0.5 rounded-md",
-                        ratingDiff > 0 ? "bg-[#22c55e]/20 text-[#15803d]" : "bg-[#ef4444]/20 text-[#b91c1c]"
+                        ratingDiff > 0
+                          ? "bg-[#22c55e]/20 text-[#15803d] dark:text-[#4ade80]"
+                          : "bg-[#ef4444]/20 text-[#b91c1c] dark:text-[#f87171]"
                       )}
                     >
                       {ratingDiff > 0 ? `+${ratingDiff}` : `${ratingDiff}`}
