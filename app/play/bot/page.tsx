@@ -70,6 +70,7 @@ export default function PlayBotPage() {
   // games/moves is revoked). The token discards a save that resolves after
   // the user has already started the next game.
   const [savedGameId, setSavedGameId] = useState<string | null>(null);
+  const [saveNote, setSaveNote] = useState<string | null>(null);
   const gameStartedAtRef = useRef<Date>(new Date());
   const saveAttemptedRef = useRef(false);
   const gameTokenRef = useRef(0);
@@ -105,6 +106,7 @@ export default function PlayBotPage() {
     gameTokenRef.current += 1;
     saveAttemptedRef.current = false;
     setSavedGameId(null);
+    setSaveNote(null);
     gameStartedAtRef.current = new Date();
     clockHistoryRef.current = [];
 
@@ -212,11 +214,24 @@ export default function PlayBotPage() {
         })),
       }),
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (res) => {
+        if (token !== gameTokenRef.current) return;
+        if (res.status === 401) {
+          setSaveNote("Sign in to save bot games to your history.");
+          return;
+        }
+        if (!res.ok) {
+          setSaveNote("Could not save this game to your history.");
+          return;
+        }
+        const data = await res.json().catch(() => null);
         if (data?.gameId && token === gameTokenRef.current) setSavedGameId(data.gameId);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (token === gameTokenRef.current) {
+          setSaveNote("Network problem — game not saved to history.");
+        }
+      });
   }, [gameOver, moves, difficulty, playerColor, selectedTC, playerTimeMs, botTimeMs]);
 
   const triggerBotMove = useCallback(async () => {
@@ -758,7 +773,7 @@ export default function PlayBotPage() {
               >
                 Change Difficulty / Settings
               </PillButton>
-              {savedGameId && (
+              {savedGameId ? (
                 <button
                   type="button"
                   onClick={() => router.push(`/analysis/${savedGameId}`)}
@@ -766,7 +781,9 @@ export default function PlayBotPage() {
                 >
                   Analyze game
                 </button>
-              )}
+              ) : saveNote ? (
+                <p className="text-xs text-[#a3a3a3]">{saveNote}</p>
+              ) : null}
             </div>
           </div>
         </Modal>

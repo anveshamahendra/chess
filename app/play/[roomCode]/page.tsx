@@ -49,6 +49,7 @@ export default function PlayRoomPage() {
   const [copiedKind, setCopiedKind] = useState<"code" | "link" | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [boardFlipped, setBoardFlipped] = useState(false);
   const lastFlagAtRef = useRef(0);
   const flagInFlightRef = useRef(false);
@@ -199,15 +200,39 @@ export default function PlayRoomPage() {
   const isParticipant = isWhite || isBlack;
   const gameStatus = game?.status;
 
-  // Clock watchdog: the server only checks the clock when a move arrives, so
-  // a game where the side to move walks away would never end. Ask the server
-  // once a second (throttled) — every call is re-validated server-side, so a
-  // stale or forged request can only ever finish a genuinely expired game.
+  // Clock watchdog: only hits the server when the active clock reaches <= 0ms
+  // (with a 15s safety fallback for minor client/server drift) so it flags
+  // within ~1s of timeout without wasting rate-limit calls mid-game.
+  const flagFen = game?.fen_current;
+  const flagWhiteMs = game?.white_time_remaining_ms;
+  const flagBlackMs = game?.black_time_remaining_ms;
+  const flagLastMoveAt = game?.last_move_at;
+  const flagStartedAt = game?.started_at;
   useEffect(() => {
     if (!gameId || gameStatus !== "active" || !isParticipant || countdownSecs > 0) return;
+
+    const estimateRemainingMs = () => {
+      if (flagWhiteMs == null || flagBlackMs == null) return Infinity;
+      let turnIsWhite = true;
+      try {
+        turnIsWhite = createGame(flagFen === "start" ? undefined : flagFen).turn() === "w";
+      } catch {
+        return Infinity;
+      }
+      const turnStart = flagLastMoveAt
+        ? new Date(flagLastMoveAt).getTime()
+        : flagStartedAt
+          ? new Date(flagStartedAt).getTime()
+          : Date.now();
+      const elapsed = Math.max(0, Date.now() - turnStart);
+      return (turnIsWhite ? flagWhiteMs : flagBlackMs) - elapsed;
+    };
+
     const check = async () => {
       const now = Date.now();
-      if (flagInFlightRef.current || now - lastFlagAtRef.current < 5000) return;
+      const remaining = estimateRemainingMs();
+      const minGap = remaining <= 250 ? 2000 : 15000;
+      if (flagInFlightRef.current || now - lastFlagAtRef.current < minGap) return;
       flagInFlightRef.current = true;
       lastFlagAtRef.current = now;
       try {
@@ -222,10 +247,21 @@ export default function PlayRoomPage() {
         flagInFlightRef.current = false;
       }
     };
-    void check();
+    if (estimateRemainingMs() <= 250) void check();
     const id = setInterval(() => void check(), 1000);
     return () => clearInterval(id);
-  }, [gameId, gameStatus, isParticipant, countdownSecs, refetch]);
+  }, [
+    gameId,
+    gameStatus,
+    isParticipant,
+    countdownSecs,
+    refetch,
+    flagFen,
+    flagWhiteMs,
+    flagBlackMs,
+    flagLastMoveAt,
+    flagStartedAt,
+  ]);
 
   async function handleJoin() {
     if (!gameId) return;
@@ -384,26 +420,40 @@ export default function PlayRoomPage() {
   }, [serverFen, optimistic]);
 
   async function handleResign() {
-    if (!gameId) return;
-    const res = await fetch(`/api/games/${gameId}/resign`, { method: "POST" });
-    if (!res.ok) await reportActionError(res);
-    else {
-      broadcastSync();
-      void refetch();
+    if (!gameId || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/games/${gameId}/resign`, { method: "POST" });
+      if (!res.ok) await reportActionError(res);
+      else {
+        broadcastSync();
+        void refetch();
+      }
+    } catch {
+      setActionError("Connection problem — could not resign. Try again.");
+    } finally {
+      setActionBusy(false);
     }
   }
 
-  async function handleDrawOffer(action: "offer" | "accept" | "decline") {
-    if (!gameId) return;
-    const res = await fetch(`/api/games/${gameId}/draw-offer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    if (!res.ok) await reportActionError(res);
-    else {
-      broadcastSync();
-      void refetch();
+  async function handleDrawOffer(action: "offer" | "accept" | "decline" | "withdraw") {
+    if (!gameId || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/games/${gameId}/draw-offer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) await reportActionError(res);
+      else {
+        broadcastSync();
+        void refetch();
+      }
+    } catch {
+      setActionError("Connection problem — try again.");
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -870,6 +920,8 @@ export default function PlayRoomPage() {
               offeredByMe={game.draw_offered_by === user?.id}
               onAccept={() => handleDrawOffer("accept")}
               onDecline={() => handleDrawOffer("decline")}
+              onWithdraw={() => handleDrawOffer("withdraw")}
+              busy={actionBusy}
             />
           )}
 
@@ -877,7 +929,7 @@ export default function PlayRoomPage() {
             <GameControls
               onResign={handleResign}
               onOfferDraw={() => handleDrawOffer("offer")}
-              disabled={inCountdown || !!optimistic}
+              disabled={inCountdown || !!optimistic || actionBusy}
             />
           )}
 

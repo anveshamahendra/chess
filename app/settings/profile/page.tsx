@@ -51,6 +51,7 @@ export default function SettingsProfilePage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordNote, setPasswordNote] = useState<string | null>(null);
+  const [passwordNoteError, setPasswordNoteError] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
 
   useEffect(() => {
@@ -168,11 +169,14 @@ export default function SettingsProfilePage() {
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     setPasswordNote(null);
+    setPasswordNoteError(false);
     if (newPassword !== confirmPassword) {
+      setPasswordNoteError(true);
       setPasswordNote("Passwords don't match.");
       return;
     }
     if (newPassword.length < 6) {
+      setPasswordNoteError(true);
       setPasswordNote("Password must be at least 6 characters.");
       return;
     }
@@ -180,11 +184,13 @@ export default function SettingsProfilePage() {
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     setPasswordSaving(false);
     if (error) {
+      setPasswordNoteError(true);
       setPasswordNote(error.message);
       return;
     }
     setNewPassword("");
     setConfirmPassword("");
+    setPasswordNoteError(false);
     setPasswordNote("Password updated.");
   }
 
@@ -423,7 +429,11 @@ export default function SettingsProfilePage() {
                     minLength={6}
                     autoComplete="new-password"
                   />
-                  {passwordNote && <p className="text-[#a3a3a3] text-sm">{passwordNote}</p>}
+                  {passwordNote && (
+                    <p className={passwordNoteError ? "text-[#ef4444] text-sm" : "text-[#22c55e] text-sm"}>
+                      {passwordNote}
+                    </p>
+                  )}
                   <div>
                     <PillButton type="submit" variant="secondary" disabled={passwordSaving}>
                       {passwordSaving ? "Saving…" : "Update password"}

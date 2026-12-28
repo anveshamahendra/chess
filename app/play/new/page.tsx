@@ -120,7 +120,7 @@ export default function NewGamePage() {
 
           {authLoading ? (
             <PillButton variant="primary" className="w-full" disabled>
-              Create game
+              Checking sign-in…
             </PillButton>
           ) : !isAuthed ? (
             <div className="flex flex-col gap-3">
@@ -159,7 +159,7 @@ export default function NewGamePage() {
                 placeholder="Enter code (e.g. A7K2M9)"
                 maxLength={12}
                 aria-label="Room code"
-                className="flex-1 rounded-full bg-card-alt px-4 py-2.5 text-sm font-mono uppercase tracking-wider text-white placeholder:text-[#a3a3a3]/70 placeholder:normal-case placeholder:tracking-normal placeholder:font-sans outline-none focus:ring-2 focus:ring-[#5b8def]"
+                className="min-w-0 flex-1 rounded-full bg-card-alt px-4 py-2.5 text-sm font-mono uppercase tracking-wider text-white placeholder:text-[#a3a3a3]/70 placeholder:normal-case placeholder:tracking-normal placeholder:font-sans outline-none focus:ring-2 focus:ring-[#5b8def]"
               />
               <PillButton
                 type="submit"

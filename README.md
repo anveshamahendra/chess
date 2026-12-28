@@ -1,32 +1,32 @@
 # Chess
 
-A full-stack chess website: play a live game with a friend via an invite link, practice against a bot, solve puzzles, track your Elo rating, and analyze finished games with Stockfish — all in the browser.
+A full-stack chess web app built for fast casual and rated play: create a room link or 6-character code to play a friend live, play locally on one device (Pass & Play), practice against an AI bot, solve tactics puzzles, track your Elo rating, and analyze finished games with Stockfish in the browser.
 
-Built with Next.js 14 (App Router) + Supabase (Postgres, Auth, Realtime).
+**Live demo:** https://chess-a-3779.vercel.app
 
 ## Features
 
-- **Live multiplayer by invite link** — create a game, share the 6-char room URL, friend joins, 3-2-1 countdown, play. Every move is validated server-side with chess.js and synced in real time.
-- **Chess clocks** — base time + increment, server-charged, timeout loses.
-- **Resign / draw offers / rematch / draw rules** — checkmate, stalemate, threefold repetition, fifty-move, insufficient material; finished games can be replayed with colors swapped.
-- **Elo ratings** — applied inside Postgres (`apply_elo_update`), service-role only, idempotent per game.
-- **Dashboard & leaderboard** — rating chart, W/L/D stats, recent games, top 50.
-- **Play vs bot** — custom minimax engine (alpha-beta, piece-square tables) in a Web Worker, 4 difficulties.
-- **Puzzles** — built-in tactics plus an optional daily puzzle from the Lichess API.
-- **Post-game analysis** — Stockfish (WASM) evaluates every position and labels best/good/inaccuracy/mistake/blunder with an eval bar.
-- **Auth** — email/password + Google OAuth, one-time username onboarding for Google users.
-- **PWA** — installable, offline shell via service worker.
-- **Hardened server** — custom Node server (Slowloris timeouts, per-IP connection caps) + nginx config.
+- **Live multiplayer by room code or link** (`/play/new`, `/play/[roomCode]`) — create a timed or casual/rated room, copy the 6-character room code or invite link (with mobile native Share), join by code or URL, 3-2-1 countdown, real-time sync via Supabase Realtime Broadcast + Postgres Changes, and collapsible in-game chat.
+- **Server-validated chess rules & clocks** — every move is validated server-side with `chess.js` (checkmate, stalemate, threefold repetition, fifty-move rule, insufficient material), base time + increment clocks freeze on game end, and a client watchdog flags expired clocks when they hit zero.
+- **Resign, draw offers & rematch** — confirmable resignation, draw offer / withdraw / accept / decline, post-game rematch with swapped colors, and PGN export.
+- **Elo ratings** — rated human games update player ratings atomically inside Postgres (`apply_elo_update`, idempotent per game).
+- **Pass & Play** (`/play/local`) — offline 2-player mode on a single device with optional auto-flip after each move and undo.
+- **Play vs bot** (`/play/bot`) — custom minimax + alpha-beta Web Worker engine with 4 strength levels (Novice to Master), optional clocks, and undo. *(Saving finished bot games to the database requires applying `supabase/migrations/20261212_bot_games.sql`.)*
+- **Tactics puzzles** (`/puzzles`) — 15 built-in tactical puzzles plus Lichess Daily Puzzle fetch, difficulty/theme filters, progressive hints, and streak/rating tracking in `localStorage` *(and cloud sync when `supabase/migrations/20261212_puzzle_stats.sql` is applied)*.
+- **Post-game Stockfish analysis** (`/analysis/[gameId]`) — client-side Stockfish WASM evaluates positions with an eval bar, eval graph, selectable depth (12–18), and move labels (best / good / inaccuracy / mistake / blunder).
+- **Board UX** — Staunton SVG chess pieces, drag-and-drop + click-to-move + keyboard arrow controls, 4 board color themes, Flip Board, right-click square highlights, sound toggle, and material advantage counter (`+N`).
+- **Accounts, dashboard & leaderboard** — email/password + Google OAuth, one-time username onboarding, `/dashboard` (rating chart, W/L/D stats, recent games), `/games` (archive with filters), `/leaderboard` (top 50), `/member/[username]`, `/settings/profile`, and Light/Dark mode.
+- **PWA / Android TWA ready** — `public/manifest.json`, `public/sw.js` service worker, and `public/.well-known/assetlinks.json`.
 
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
-| Framework | Next.js 14 App Router, React 18, TypeScript |
-| Database / Auth / Realtime | Supabase (RLS on every table) |
-| Chess rules | chess.js (client **and** server) |
-| Analysis engine | Stockfish WASM (`public/stockfish/`) |
-| Styling | Tailwind CSS, framer-motion, lucide-react |
+| Framework | Next.js 14 (App Router), React 18, TypeScript |
+| Database / Auth / Realtime | Supabase (Postgres with RLS, Auth, Realtime Broadcast & Postgres Changes) |
+| Chess rules | `chess.js` (client and server) |
+| Analysis engine | Stockfish WASM (`public/stockfish/stockfish.js`, `stockfish.wasm`) |
+| Styling & UI | Tailwind CSS, `framer-motion`, `lucide-react`, `recharts`, `Inter` font |
 | Rate limiting | Upstash Redis (optional; in-memory fallback) |
 
 ## Getting started
@@ -36,71 +36,53 @@ Built with Next.js 14 (App Router) + Supabase (Postgres, Auth, Realtime).
 - Node.js 18+
 - A Supabase project
 
-### 2. Environment
+### 2. Environment variables
 
-```bash
-cp .env.local.example .env.local
-```
+Copy `.env.local.example` to `.env.local` and fill in your values (never commit `.env.local`):
 
 | Variable | Purpose |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (public) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key — safe in the browser, gated by RLS |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Secret** admin key. Server-only. **Required** — game writes go through it and fail closed if missing |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional: shared rate limiting across instances |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key (safe in browser, protected by RLS) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret server-only admin key (required for game/move/Elo API routes) |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional shared rate limiting |
 
-### 3. Database
+### 3. Database setup
 
-- **Fresh project:** run `supabase/schema.sql` in the Supabase SQL editor (full schema, policies, functions).
-- **Existing project:** apply the files in `supabase/migrations/` in filename order (they are idempotent). Latest: `20261206_race_guards.sql` (unique move/rating-history keys, idempotent Elo).
+- **Fresh Supabase project:** run `supabase/schema.sql` in the Supabase SQL editor, then apply any newer files in `supabase/migrations/` in filename order.
+- **Existing project:** apply all files in `supabase/migrations/` in filename order (`20261212_bot_games.sql` and `20261212_puzzle_stats.sql` enable saving bot games and cloud puzzle stats; without them, the app falls back cleanly on dashboard/games/puzzles).
 
-### 4. Install & run
+### 4. Install & run locally
 
 ```bash
 npm install
 npm run dev          # http://localhost:3000
 ```
 
-Production:
+Production build & server:
 
 ```bash
+npm run lint
+npx tsc --noEmit
 npm run build
-npm start            # hardened server.js on PORT (default 3000)
-# or: npm run start:vanilla   # plain next start
+npm start            # custom hardened server.js on PORT (default 3000)
 ```
 
-## Scripts
+## Deployment notes
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | Dev server on 0.0.0.0 |
-| `npm run build` | Production build (includes type checking) |
-| `npm start` | Run `server.js` (timeouts, connection limits, proxy header trust) |
-| `npm run lint` | ESLint |
-
-## Security model
-
-- **RLS is the enforcement layer.** Profiles are readable by signed-in users; games/moves/analysis only by participants; rating history only by its owner. Clients can never write ratings, wins, or game rows.
-- **API routes** (`app/api/*`) authenticate via session cookie, rate-limit per user/IP, re-validate moves with chess.js, and use the service-role client for writes.
-- **Never expose** `SUPABASE_SERVICE_ROLE_KEY` or paste keys into client code.
-
-## Deployment
-
-- **Vercel:** connect the repo; set the three Supabase env vars. (Configured via `.vercel/` / project settings.)
-- **VPS:** `npm run build && npm start` behind nginx — use `nginx/chess-app.conf` as the reverse-proxy config (rate limits, static caching) and point it at `PORT`.
+- **Vercel:** Connect the repository and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in Vercel Project Settings.
+- **Supabase Auth URLs:** Set Site URL to `https://chess-a-3779.vercel.app` and add `https://chess-a-3779.vercel.app/auth/callback` (plus `http://localhost:3000/**` for local Google OAuth testing) under **Authentication → URL Configuration → Redirect URLs**.
+- **Supabase Realtime:** Ensure `games`, `moves`, and `game_messages` are enabled in the `supabase_realtime` publication.
 
 ## Project layout
 
+```text
+app/            # App Router pages and API routes
+components/     # Board, game controls, nav, dashboard, UI primitives
+hooks/          # useAuth, useGameRealtime, useClock, useBoardTheme, …
+lib/chess/      # chess.js wrapper, bot minimax worker, Stockfish worker, puzzles
+lib/supabase/   # Browser, server, and service-role admin clients + Elo helper
+supabase/       # schema.sql and SQL migrations
+public/         # stockfish WASM, PWA manifest, service worker, icons, assetlinks
+server.js       # Hardened Node production server
 ```
-app/            # pages (App Router) + API routes
-components/     # board, game, nav, dashboard, ui
-hooks/          # useAuth, useGameRealtime, useClock, …
-lib/chess/      # chess.js wrapper, bot engine, Stockfish, puzzles
-lib/supabase/   # browser / server / admin clients
-supabase/       # schema.sql (source of truth) + migrations
-public/stockfish/  # WASM engine
-server.js       # hardened production server
-nginx/          # reverse-proxy config
-```
-
-See `PROJECT_HANDOVER.md` for the full codebase map and viva preparation notes.

@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { applyElo } from "@/lib/supabase/elo";
 import { userRateLimit } from "@/lib/rateLimit";
 
-// action: "offer" | "accept" | "decline"
+// action: "offer" | "accept" | "decline" | "withdraw"
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
   const action = (body as { action?: unknown })?.action;
-  if (action !== "offer" && action !== "accept" && action !== "decline") {
+  if (action !== "offer" && action !== "accept" && action !== "decline" && action !== "withdraw") {
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
 
@@ -67,20 +67,44 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ game: updated });
   }
 
-  if (action === "decline") {
-    // Works for both sides: the opponent declines, the offerer withdraws.
+  if (action === "withdraw") {
+    if (!game.draw_offered_by || game.draw_offered_by !== user.id) {
+      return NextResponse.json({ error: "You have no active draw offer to withdraw" }, { status: 400 });
+    }
     const { data: updated, error } = await db
       .from("games")
       .update({ draw_offered_by: null })
       .eq("id", params.id)
       .eq("status", "active")
+      .eq("draw_offered_by", user.id)
       .select()
       .maybeSingle();
     if (error) {
       return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
     }
     if (!updated) {
-      return NextResponse.json({ error: "Game already ended" }, { status: 409 });
+      return NextResponse.json({ error: "The draw offer is no longer pending" }, { status: 409 });
+    }
+    return NextResponse.json({ game: updated });
+  }
+
+  if (action === "decline") {
+    if (!game.draw_offered_by || game.draw_offered_by === user.id) {
+      return NextResponse.json({ error: "No incoming draw offer to decline" }, { status: 400 });
+    }
+    const { data: updated, error } = await db
+      .from("games")
+      .update({ draw_offered_by: null })
+      .eq("id", params.id)
+      .eq("status", "active")
+      .eq("draw_offered_by", game.draw_offered_by)
+      .select()
+      .maybeSingle();
+    if (error) {
+      return NextResponse.json({ error: "Something went wrong. Try again." }, { status: 500 });
+    }
+    if (!updated) {
+      return NextResponse.json({ error: "The draw offer is no longer pending" }, { status: 409 });
     }
     return NextResponse.json({ game: updated });
   }
